@@ -43,7 +43,7 @@ async def enforce_request_body_limit(request: Request, call_next):
         try:
             if int(content_length) > MAX_REQUEST_BODY_BYTES:
                 return JSONResponse(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                     content={"detail": "Request body too large"},
                 )
         except ValueError:
@@ -55,7 +55,7 @@ async def enforce_request_body_limit(request: Request, call_next):
     body = await request.body()
     if len(body) > MAX_REQUEST_BODY_BYTES:
         return JSONResponse(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             content={"detail": "Request body too large"},
         )
 
@@ -254,18 +254,34 @@ def create_database_tables(bind: Engine | None = None) -> None:
             connection.execute(text("ALTER TABLE comments ADD COLUMN deleted_at DATETIME"))
 
         logger = logging.getLogger("circle")
-        for table_name, column_name, index_name in (
-            ("users", "username", "uq_users_username_lower"),
-            ("users", "email", "uq_users_email_lower"),
-            ("communities", "name", "uq_communities_name_lower"),
-        ):
-            duplicate = connection.execute(
-                text(
-                    f"SELECT lower({column_name}) FROM {table_name} "
-                    f"WHERE {column_name} IS NOT NULL "
-                    f"GROUP BY lower({column_name}) HAVING COUNT(*) > 1 LIMIT 1"
-                )
-            ).first()
+        index_specs = (
+            (
+                "username",
+                "uq_users_username_lower",
+                "SELECT lower(username) FROM users WHERE username IS NOT NULL "
+                "GROUP BY lower(username) HAVING COUNT(*) > 1 LIMIT 1",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_lower "
+                "ON users(lower(username))",
+            ),
+            (
+                "email",
+                "uq_users_email_lower",
+                "SELECT lower(email) FROM users WHERE email IS NOT NULL "
+                "GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower "
+                "ON users(lower(email))",
+            ),
+            (
+                "name",
+                "uq_communities_name_lower",
+                "SELECT lower(name) FROM communities WHERE name IS NOT NULL "
+                "GROUP BY lower(name) HAVING COUNT(*) > 1 LIMIT 1",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_communities_name_lower "
+                "ON communities(lower(name))",
+            ),
+        )
+        for column_name, index_name, duplicate_sql, create_sql in index_specs:
+            duplicate = connection.execute(text(duplicate_sql)).first()
             if duplicate is not None:
                 logger.warning(
                     "%s values differ only by letter case; skipping unique index %s",
@@ -273,12 +289,7 @@ def create_database_tables(bind: Engine | None = None) -> None:
                     index_name,
                 )
                 continue
-            connection.execute(
-                text(
-                    f"CREATE UNIQUE INDEX IF NOT EXISTS {index_name} "
-                    f"ON {table_name}(lower({column_name}))"
-                )
-            )
+            connection.execute(text(create_sql))
 
 
 class UserCreate(BaseModel):
