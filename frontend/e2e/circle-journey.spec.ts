@@ -51,7 +51,7 @@ test("a member can register, publish, interact, and review activity", async ({ p
   await expect(postCard.locator(".vote-control strong")).toHaveText("1");
   await postCard.getByRole("button", { name: /comments/ }).click();
   await page.getByPlaceholder("Add to the conversation...").fill(commentText);
-  await page.getByRole("button", { name: "Comment" }).click();
+  await page.locator(".comments-modal").getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByText(commentText)).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
