@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import os
 from typing import Literal
@@ -17,7 +18,13 @@ from app import models
 
 load_dotenv()
 
-app = FastAPI(title="Circle API")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_database_tables()
+    yield
+
+
+app = FastAPI(title="Circle API", lifespan=lifespan)
 password_hash = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
@@ -27,7 +34,6 @@ JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
 
-@app.on_event("startup")
 def create_database_tables() -> None:
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
