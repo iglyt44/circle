@@ -31,7 +31,7 @@ test("a member can register, publish, interact, and review activity", async ({ p
   await expect(page.getByRole("button", { name: communityName, exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Create post" }).click();
-  await page.getByLabel("Community").selectOption({ label: `c/${communityName}` });
+  await page.locator(".modal-card select[name=\"community_id\"]").selectOption({ label: `c/${communityName}` });
   await page.getByLabel("Title").fill(postTitle);
   await page.getByLabel("What's on your mind?").fill("Verifying the complete Circle experience in a real browser.");
   await page.locator(".modal-card").getByRole("button", { name: "Publish post" }).click();
