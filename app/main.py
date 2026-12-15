@@ -916,8 +916,18 @@ def get_community_response(
 
 
 @app.get("/api/communities", response_model=list[CommunityResponse])
-def list_communities(database: Session = Depends(get_db)) -> list[CommunityResponse]:
-    communities = database.query(models.Community).order_by(models.Community.id).all()
+def list_communities(
+    database: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[CommunityResponse]:
+    communities = (
+        database.query(models.Community)
+        .order_by(models.Community.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
     return [get_community_response(database, community) for community in communities]
 
 
@@ -1002,6 +1012,8 @@ def leave_community(
 def list_community_members(
     community_id: int,
     database: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ) -> list[CommunityMemberResponse]:
     community = database.get(models.Community, community_id)
     if community is None:
@@ -1018,6 +1030,8 @@ def list_community_members(
         .join(models.User, models.CommunityMember.user_id == models.User.id)
         .filter(models.CommunityMember.community_id == community_id)
         .order_by(models.CommunityMember.id)
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return [
@@ -1087,7 +1101,7 @@ def delete_post(
     current_user: models.User = Depends(get_current_user),
 ) -> dict[str, str]:
     post = database.get(models.Post, post_id)
-    if post is None:
+    if post is None or post.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
@@ -1110,6 +1124,8 @@ def delete_post(
 def list_community_posts(
     community_id: int,
     database: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ) -> list[PostResponse]:
     community = database.get(models.Community, community_id)
     if community is None:
@@ -1127,6 +1143,8 @@ def list_community_posts(
             models.Post.is_deleted.is_(False),
         )
         .order_by(models.Post.id)
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return [
@@ -1210,6 +1228,8 @@ def create_comment(
 def list_post_comments(
     post_id: int,
     database: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ) -> list[CommentResponse]:
     post = database.get(models.Post, post_id)
     if post is None or post.is_deleted:
@@ -1226,6 +1246,8 @@ def list_post_comments(
             models.Comment.is_deleted.is_(False),
         )
         .order_by(models.Comment.id)
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return [
@@ -1449,6 +1471,12 @@ def create_report(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Comment not found",
+            )
+        parent_post = database.get(models.Post, target_comment.post_id)
+        if parent_post is None or parent_post.is_deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Post not found",
             )
         if target_comment.author_id == current_user.id:
             raise HTTPException(
