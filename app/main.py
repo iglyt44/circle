@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from threading import Lock
-from typing import Literal
+from typing import Literal, cast
 
 import jwt
 from dotenv import load_dotenv
@@ -147,6 +147,13 @@ def create_database_tables() -> None:
         notification_sql = connection.execute(notification_type_sql).scalar() or ""
         if "'follow'" not in notification_sql:
             raise RuntimeError("Notifications table migration did not add follow support")
+        if "related_comment_id" not in notification_columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE notifications ADD COLUMN "
+                    "related_comment_id INTEGER REFERENCES comments(id)"
+                )
+            )
         post_columns = {
             column["name"] for column in inspect(connection).get_columns("posts")
         }
@@ -228,7 +235,7 @@ class CommunityResponse(BaseModel):
 
     id: int
     name: str
-    description: str
+    description: str | None
     creator_id: int
     created_at: datetime
     member_count: int
@@ -319,7 +326,7 @@ class SearchPostResult(BaseModel):
 class SearchCommunityResult(BaseModel):
     id: int
     name: str
-    description: str
+    description: str | None
     creator_username: str
     created_at: datetime
 
@@ -501,9 +508,9 @@ def create_notification(
         existing = (
             database.query(models.Notification)
             .filter(
-                models.Notification.recipient_id == recipient_id,
+                models.Notification.user_id == recipient_id,
                 models.Notification.actor_id == actor.id,
-                models.Notification.post_id == post_id,
+                models.Notification.related_post_id == post_id,
                 models.Notification.type == notification_type,
             )
             .first()
@@ -512,9 +519,9 @@ def create_notification(
             return
     database.add(
         models.Notification(
-            recipient_id=recipient_id,
+            user_id=recipient_id,
             actor_id=actor.id,
-            post_id=post_id,
+            related_post_id=post_id,
             type=notification_type,
             message=message,
         )
@@ -937,7 +944,7 @@ def create_community(
     community: CommunityCreate,
     database: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
-) -> models.Community:
+) -> CommunityResponse:
     new_community = models.Community(
         name=community.name,
         description=community.description,
@@ -1402,7 +1409,7 @@ def vote_on_post(
         database.add(
             models.Vote(
                 user_id=current_user.id,
-                post_id=post_id,
+                related_post_id=post_id,
                 value=vote.value,
             )
         )
@@ -1448,7 +1455,7 @@ def list_notifications(
     rows = (
         database.query(models.Notification, models.User.username)
         .join(models.User, models.Notification.actor_id == models.User.id)
-        .filter(models.Notification.recipient_id == current_user.id)
+        .filter(models.Notification.user_id == current_user.id)
         .order_by(models.Notification.created_at.desc(), models.Notification.id.desc())
         .offset(offset)
         .limit(limit)
@@ -1458,8 +1465,8 @@ def list_notifications(
         NotificationResponse(
             id=notification.id,
             actor_username=actor_username,
-            post_id=notification.post_id,
-            type=notification.type,
+            post_id=notification.related_post_id,
+            type=cast(Literal["comment", "vote", "follow"], notification.type),
             message=notification.message,
             is_read=notification.is_read,
             created_at=notification.created_at,
@@ -1478,7 +1485,7 @@ def mark_notification_read(
         database.query(models.Notification)
         .filter(
             models.Notification.id == notification_id,
-            models.Notification.recipient_id == current_user.id,
+            models.Notification.user_id == current_user.id,
         )
         .first()
     )
@@ -1493,14 +1500,16 @@ def mark_notification_read(
 
 
 def build_report_response(report: models.Report) -> ReportResponse:
-    target_type = "post" if report.post_id is not None else "comment"
+    target_type: Literal["post", "comment"] = (
+        "post" if report.post_id is not None else "comment"
+    )
     return ReportResponse(
         id=report.id,
         target_type=target_type,
         post_id=report.post_id,
         comment_id=report.comment_id,
         reason=report.reason,
-        status=report.status,
+        status=cast(Literal["pending", "reviewed", "dismissed", "actioned"], report.status),
         created_at=report.created_at,
     )
 
@@ -1600,7 +1609,9 @@ def build_admin_report_response(
     report: models.Report,
     reporter_username: str,
 ) -> AdminReportResponse:
-    target_type = "post" if report.post_id is not None else "comment"
+    target_type: Literal["post", "comment"] = (
+        "post" if report.post_id is not None else "comment"
+    )
     return AdminReportResponse(
         id=report.id,
         reporter_username=reporter_username,
@@ -1608,7 +1619,7 @@ def build_admin_report_response(
         post_id=report.post_id,
         comment_id=report.comment_id,
         reason=report.reason,
-        status=report.status,
+        status=cast(Literal["pending", "reviewed", "dismissed", "actioned"], report.status),
         created_at=report.created_at,
     )
 
@@ -1657,8 +1668,13 @@ def review_report(
     report.status = review.status
     database.commit()
     database.refresh(report)
-    reporter_username = database.get(models.User, report.reporter_id).username
-    return build_admin_report_response(report, reporter_username)
+    reporter = database.get(models.User, report.reporter_id)
+    if reporter is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Report author not found",
+        )
+    return build_admin_report_response(report, reporter.username)
 
 
 @app.delete("/api/admin/posts/{post_id}")
