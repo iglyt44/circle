@@ -30,6 +30,26 @@ export type CommentItem = {
 };
 
 type AuthResponse = { access_token: string; token_type: string };
+type PostResponse = {
+  id: number;
+  title: string;
+  content: string;
+  author_id: number;
+  community_id: number;
+  created_at: string;
+  author_username: string;
+  community_name: string;
+};
+type SearchPostItem = {
+  id: number;
+  title: string;
+  content: string;
+  author_username: string;
+  community_name: string;
+  created_at: string;
+  score: number;
+  comment_count: number;
+};
 type UserResponse = { id: number; username: string; email: string; created_at: string };
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -68,7 +88,7 @@ export const api = {
       body: JSON.stringify({ username, email, password })
     }),
   createPost: (token: string, title: string, content: string, community_id: number) =>
-    request<FeedItem>("/api/posts", token, {
+    request<PostResponse>("/api/posts", token, {
       method: "POST",
       body: JSON.stringify({ title, content, community_id })
     }),
@@ -98,7 +118,7 @@ export const api = {
     }),
   search: (query: string) =>
     request<{
-      posts: FeedItem[];
+      posts: SearchPostItem[];
       communities: Array<{ id: number; name: string; description: string; creator_username: string; created_at: string }>;
       users: Array<{ id: number; username: string; created_at: string }>;
     }>(`/api/search?q=${encodeURIComponent(query)}&type=all`)
