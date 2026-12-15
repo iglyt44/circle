@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -7,13 +8,17 @@ from math import ceil
 from threading import Lock
 from typing import Literal, cast
 
+from starlette.types import Message
+
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from sqlalchemy import case, func, inspect, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +34,38 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Circle API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def enforce_request_body_limit(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_REQUEST_BODY_BYTES:
+                return JSONResponse(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    content={"detail": "Request body too large"},
+                )
+        except ValueError:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"detail": "Invalid Content-Length header"},
+            )
+
+    body = await request.body()
+    if len(body) > MAX_REQUEST_BODY_BYTES:
+        return JSONResponse(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            content={"detail": "Request body too large"},
+        )
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    request._receive = receive
+    return await call_next(request)
+
+
 password_hash = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
@@ -36,6 +73,7 @@ if not JWT_SECRET_KEY:
     raise RuntimeError("JWT_SECRET_KEY must be configured")
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+MAX_REQUEST_BODY_BYTES = 1_000_000
 LOGIN_MAX_FAILURES = max(1, int(os.getenv("LOGIN_MAX_FAILURES", "5")))
 LOGIN_MAX_FAILURES_PER_IP = max(1, int(os.getenv("LOGIN_MAX_FAILURES_PER_IP", "50")))
 LOGIN_FAILURE_WINDOW_SECONDS = max(
@@ -89,9 +127,10 @@ def clear_account_login_failures(email: str) -> None:
         login_account_limiter.pop(email, None)
 
 
-def create_database_tables() -> None:
-    Base.metadata.create_all(bind=engine)
-    with engine.begin() as connection:
+def create_database_tables(bind: Engine | None = None) -> None:
+    database_engine = bind or engine
+    Base.metadata.create_all(bind=database_engine)
+    with database_engine.begin() as connection:
         user_columns = {
             column["name"] for column in inspect(connection).get_columns("users")
         }
@@ -219,9 +258,26 @@ class UserCreate(BaseModel):
     username: str
     email: EmailStr
 
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,50}", value):
+            raise ValueError(
+                "Username must be 3-50 characters using letters, numbers, dots, "
+                "underscores, or hyphens"
+            )
+        return value
+
 
 class RegistrationRequest(UserCreate):
     password: str
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not 8 <= len(value) <= 128:
+            raise ValueError("Password must be between 8 and 128 characters")
+        return value
 
 
 class LoginRequest(BaseModel):
@@ -524,9 +580,9 @@ def save_user(
     except IntegrityError as error:
         database.rollback()
         constraint = str(error.orig)
-        if "users.username" in constraint:
+        if "users.username" in constraint or "uq_users_username_lower" in constraint:
             detail = "Username already exists"
-        elif "users.email" in constraint:
+        elif "users.email" in constraint or "uq_users_email_lower" in constraint:
             detail = "Email already exists"
         else:
             raise
@@ -996,7 +1052,7 @@ def create_community(
         database.commit()
     except IntegrityError as error:
         database.rollback()
-        if "communities.name" in str(error.orig):
+        if "communities.name" in str(error.orig) or "uq_communities_name_lower" in str(error.orig):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Community name already exists",
@@ -1033,7 +1089,7 @@ def list_communities(
 ) -> list[CommunityResponse]:
     communities = (
         database.query(models.Community)
-        .order_by(models.Community.id)
+        .order_by(models.Community.created_at.desc(), models.Community.id.desc())
         .offset(offset)
         .limit(limit)
         .all()
