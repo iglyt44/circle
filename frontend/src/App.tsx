@@ -207,6 +207,7 @@ export default function App() {
   async function handleAddComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token || !selectedPost) {
+      setSelectedPost(null);
       setAuthMode("login");
       return;
     }
