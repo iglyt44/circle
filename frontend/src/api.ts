@@ -1,0 +1,89 @@
+export type FeedItem = {
+  id: number;
+  title: string;
+  content: string;
+  author_username: string;
+  community_name: string;
+  created_at: string;
+  upvotes: number;
+  downvotes: number;
+  score: number;
+  comment_count: number;
+};
+
+export type Community = {
+  id: number;
+  name: string;
+  description: string;
+  creator_id: number;
+  created_at: string;
+  member_count: number;
+};
+
+type AuthResponse = { access_token: string; token_type: string };
+type UserResponse = { id: number; username: string; email: string; created_at: string };
+
+const apiBase = import.meta.env.VITE_API_BASE_URL ?? "";
+
+async function request<T>(
+  path: string,
+  token?: string | null,
+  init: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(`${apiBase}${path}`, { ...init, headers });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = payload?.detail;
+    throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status})`);
+  }
+  return payload as T;
+}
+
+export const api = {
+  feed: (token?: string | null) => request<FeedItem[]>("/api/feed", token),
+  communities: (token?: string | null) => request<Community[]>("/api/communities", token),
+  login: (email: string, password: string) =>
+    request<AuthResponse>("/api/auth/login", null, {
+      method: "POST",
+      body: JSON.stringify({ email, password })
+    }),
+  register: (username: string, email: string, password: string) =>
+    request<UserResponse>("/api/auth/register", null, {
+      method: "POST",
+      body: JSON.stringify({ username, email, password })
+    }),
+  createPost: (token: string, title: string, content: string, community_id: number) =>
+    request<FeedItem>("/api/posts", token, {
+      method: "POST",
+      body: JSON.stringify({ title, content, community_id })
+    }),
+  createCommunity: (token: string, name: string, description: string) =>
+    request<Community>("/api/communities", token, {
+      method: "POST",
+      body: JSON.stringify({ name, description })
+    }),
+  joinCommunity: (token: string, communityId: number) =>
+    request<{ id: number; username: string; joined_at: string }>(
+      `/api/communities/${communityId}/join`,
+      token,
+      { method: "POST" }
+    ),
+  vote: (token: string, postId: number, value: 1 | -1) =>
+    request<{ upvotes: number; downvotes: number; score: number }>(
+      `/api/posts/${postId}/vote`,
+      token,
+      { method: "POST", body: JSON.stringify({ value }) }
+    ),
+  search: (query: string) =>
+    request<{
+      posts: FeedItem[];
+      communities: Array<{ id: number; name: string; description: string; creator_username: string; created_at: string }>;
+      users: Array<{ id: number; username: string; created_at: string }>;
+    }>(`/api/search?q=${encodeURIComponent(query)}&type=all`)
+};
