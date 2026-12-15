@@ -21,10 +21,17 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-key-not-for-production
 @pytest.fixture(autouse=True)
 def reset_login_limiters():
     """Failed-login counters are process-global; isolate them between tests."""
-    from app.main import login_account_limiter, login_ip_limiter
+    from app.database import Base, engine
+    from app.main import (
+        create_database_tables,
+        login_account_limiter,
+        login_ip_limiter,
+    )
 
     login_account_limiter.clear()
     login_ip_limiter.clear()
+    Base.metadata.drop_all(bind=engine)
+    create_database_tables()
     yield
     login_account_limiter.clear()
     login_ip_limiter.clear()
