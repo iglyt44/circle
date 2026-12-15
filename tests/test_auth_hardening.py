@@ -1,7 +1,5 @@
 from uuid import uuid4
 
-import pytest
-
 GOOD_PASSWORD = "a-good-password-1"
 
 
@@ -43,7 +41,7 @@ def test_unknown_email_does_not_reveal_existence(client):
 
 
 def test_token_requires_exp_and_sub(client, make_user):
-    user = make_user()
+    make_user()
     # A token without proper claims should be rejected
     response = client.get(
         "/api/users/me",
