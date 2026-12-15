@@ -2019,5 +2019,5 @@ def login_user(
     clear_account_login_failures(email)
     return TokenResponse(
         access_token=create_access_token(user),
-        token_type="bearer",
+        token_type="bearer",  # nosec B106 - OAuth scheme label, not a password
     )
