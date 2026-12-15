@@ -1173,7 +1173,7 @@ def create_comment(
     current_user: models.User = Depends(get_current_user),
 ) -> CommentResponse:
     post = database.get(models.Post, post_id)
-    if post is None:
+    if post is None or post.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
@@ -1212,7 +1212,7 @@ def list_post_comments(
     database: Session = Depends(get_db),
 ) -> list[CommentResponse]:
     post = database.get(models.Post, post_id)
-    if post is None:
+    if post is None or post.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
@@ -1283,7 +1283,7 @@ def vote_on_post(
     current_user: models.User = Depends(get_current_user),
 ) -> VoteSummary:
     post = database.get(models.Post, post_id)
-    if post is None:
+    if post is None or post.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
@@ -1337,7 +1337,7 @@ def get_post_votes(
     database: Session = Depends(get_db),
 ) -> VoteSummary:
     post = database.get(models.Post, post_id)
-    if post is None:
+    if post is None or post.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found",
