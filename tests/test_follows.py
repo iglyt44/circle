@@ -8,7 +8,7 @@ from app.models import Notification, UserFollow
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[int, str, str]:
-    username = f"follow_user_{suffix}"
+    username = f"follow_user_{suffix[:8]}"
     email = f"{username}@example.com"
     password = "follow password"
     registration = client.post(
