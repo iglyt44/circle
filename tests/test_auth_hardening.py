@@ -46,7 +46,7 @@ def test_token_requires_exp_and_sub(client, make_user):
     make_user()
     # A token without proper claims should be rejected
     response = client.get(
-        "/api/users/me",
+        "/api/notifications",
         headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.invalid"},
     )
     assert response.status_code in (401, 403)
