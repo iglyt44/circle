@@ -1293,9 +1293,18 @@ def delete_comment(
 
 
 def get_vote_summary(database: Session, post_id: int) -> VoteSummary:
-    votes = database.query(models.Vote).filter(models.Vote.post_id == post_id).all()
-    upvotes = sum(vote.value == 1 for vote in votes)
-    downvotes = sum(vote.value == -1 for vote in votes)
+    upvotes, downvotes = (
+        database.query(
+            func.coalesce(
+                func.sum(case((models.Vote.value == 1, 1), else_=0)), 0
+            ),
+            func.coalesce(
+                func.sum(case((models.Vote.value == -1, 1), else_=0)), 0
+            ),
+        )
+        .filter(models.Vote.post_id == post_id)
+        .one()
+    )
     return VoteSummary(
         upvotes=upvotes,
         downvotes=downvotes,
