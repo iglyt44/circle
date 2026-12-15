@@ -9,6 +9,7 @@ the FastAPI backend; a web or mobile frontend has not yet been added.
 - Communities, memberships, posts, and comments
 - Upvotes and downvotes
 - Public feed and search for posts, communities, and usernames
+- Newest-first community listing with `limit`/`offset` paging
 - User profiles, follows, and blocks
 - Notifications
 - User reports and administrator moderation
@@ -79,22 +80,49 @@ directory, feed, search, post creation, voting, and comment discussions. The
 JWT is held in browser session storage for this prototype; production should
 move authentication to secure, HttpOnly cookies and add CSRF protection.
 
-## Tests
+## Configuration
 
-Install the test tools and run the suite:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `JWT_SECRET_KEY` | required | Secret used to sign access tokens. |
+| `DATABASE_URL` | `sqlite:///./circle.db` | SQLAlchemy database URL. |
+| `LOGIN_MAX_FAILURES` | `5` | Failed logins allowed per client IP and email before a lockout. |
+| `LOGIN_MAX_FAILURES_PER_IP` | `50` | Failed logins allowed per client IP across all accounts. |
+| `LOGIN_FAILURE_WINDOW_SECONDS` | `900` | Length of the failed-login window and lockout. |
+
+Failed-login counters are kept in memory per process, and the client IP is the
+direct peer address. Behind a reverse proxy or with several workers, also
+apply rate limiting at the proxy.
+
+## Tests and checks
+
+Install the development tools and run everything CI runs:
 
 ```bash
-pip install pytest httpx
-python -m pytest -q
+pip install -r requirements-dev.txt
+ruff check app tests
+mypy app
+bandit -q -r app
+python -m pytest -q --cov=app
 ```
 
-GitHub Actions runs the same test suite on pushes to `main` and `fix/**`
-branches and on pull requests targeting `main`.
+The tests set `JWT_SECRET_KEY` themselves and use a temporary SQLite database
+that is deleted afterwards, so they never touch `circle.db` and can be run
+repeatedly in any order.
+
+GitHub Actions runs these checks on pushes to `main` and `fix/**` branches and
+on pull requests targeting `main`. The frontend build uses the committed
+`frontend/package-lock.json` (`npm ci`), so commit lockfile updates with any
+dependency change.
 
 ## Authentication and administration
 
 Register through `POST /api/auth/register` and log in through
-`POST /api/auth/login`. Send the returned access token as a bearer token for
+`POST /api/auth/login`. Usernames are 3-50 characters (letters, digits, `_`,
+`.` and `-`) and passwords 8-128 characters. Usernames and emails are unique
+regardless of letter case, and emails are stored in lower case. Repeated failed
+logins return `429` with a `Retry-After` header. Access tokens expire after 30
+minutes. Send the returned access token as a bearer token for
 protected operations. The legacy `POST /api/users` registration route also
 requires a password. The user directory and moderation endpoints are
 administrator-only; a newly registered account is not an administrator.
