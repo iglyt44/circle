@@ -1,20 +1,20 @@
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
 import os
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+import jwt
 from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, EmailStr
-import jwt
 from pwdlib import PasswordHash
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy import case, func, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import Base, engine, get_db
 from app import models
+from app.database import Base, engine, get_db
 
 load_dotenv()
 
@@ -80,7 +80,8 @@ def create_database_tables() -> None:
                 text(
                     "INSERT INTO notifications "
                     "(id, recipient_id, actor_id, post_id, type, message, is_read, created_at) "
-                    "SELECT id, recipient_id, actor_id, post_id, type, message, is_read, created_at "
+                    "SELECT id, recipient_id, actor_id, post_id, type, message, is_read, "
+                    "created_at "
                     "FROM notifications_old"
                 )
             )
@@ -323,7 +324,7 @@ class ReviewReportRequest(BaseModel):
 
 
 def create_access_token(user: models.User) -> str:
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    expires_at = datetime.now(UTC) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {"sub": str(user.id), "email": user.email, "exp": expires_at}
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
@@ -349,7 +350,7 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from None
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id.isdigit():
         raise HTTPException(
@@ -426,7 +427,7 @@ def save_user(
             detail = "Email already exists"
         else:
             raise
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from None
     database.refresh(new_user)
     return new_user
 
@@ -896,7 +897,7 @@ def create_community(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Community name already exists",
-            )
+            ) from None
         raise
     database.refresh(new_community)
     return get_community_response(database, new_community)
@@ -1833,7 +1834,12 @@ def search(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     database: Session = Depends(get_db),
-) -> list[SearchPostResult] | list[SearchCommunityResult] | list[SearchUserResult] | dict[str, list]:
+) -> (
+    list[SearchPostResult]
+    | list[SearchCommunityResult]
+    | list[SearchUserResult]
+    | dict[str, list]
+):
     query = q.strip()
     if not query:
         raise HTTPException(
