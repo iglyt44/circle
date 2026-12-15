@@ -16,8 +16,9 @@ export default defineConfig({
   webServer: [
     {
       command: "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000",
+      cwd: "..",
       url: "http://127.0.0.1:8000/health",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 120_000,
       env: {
         JWT_SECRET_KEY: "local-e2e-only-secret",
@@ -26,9 +27,8 @@ export default defineConfig({
     },
     {
       command: "npm run dev -- --host 127.0.0.1",
-      cwd: ".",
       url: "http://127.0.0.1:5173",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 120_000
     }
   ]
