@@ -1,7 +1,6 @@
 # Circle
 
-Circle is a Reddit-style community platform. This repository currently contains
-the FastAPI backend; a web or mobile frontend has not yet been added.
+Circle is a Reddit-style community platform with a FastAPI backend and a React + TypeScript web frontend.
 
 ## Features
 
@@ -76,7 +75,8 @@ base URL; that deployment must also configure the appropriate CORS policy or
 a same-origin reverse proxy.
 
 The current frontend includes account registration and login, the community
-directory, feed, search, post creation, voting, and comment discussions. The
+directory, feed, search, post creation, voting, comment discussions, profiles,
+and notifications. The
 JWT is held in browser session storage for this prototype; production should
 move authentication to secure, HttpOnly cookies and add CSRF protection.
 
@@ -103,7 +103,7 @@ pip install -r requirements-dev.txt
 ruff check app tests
 mypy app
 bandit -q -r app
-python -m pytest -q --cov=app
+python -m pytest -q --cov=app --cov-fail-under=90
 ```
 
 The tests set `JWT_SECRET_KEY` themselves and use a temporary SQLite database
@@ -111,9 +111,10 @@ that is deleted afterwards, so they never touch `circle.db` and can be run
 repeatedly in any order.
 
 GitHub Actions runs these checks on pushes to `main` and `fix/**` branches and
-on pull requests targeting `main`. The frontend build uses the committed
-`frontend/package-lock.json` (`npm ci`), so commit lockfile updates with any
-dependency change.
+on pull requests targeting `main`. The frontend workflow installs dependencies
+with `npm install` and runs the TypeScript/Vite production build. Run `npm
+install` locally after changing frontend dependencies and commit the generated
+`frontend/package-lock.json` to keep local installs reproducible.
 
 ## Authentication and administration
 
