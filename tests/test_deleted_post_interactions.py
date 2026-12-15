@@ -51,6 +51,8 @@ def test_deleted_posts_reject_new_interactions() -> None:
 
         deletion = client.delete(f"/api/posts/{post_id}", headers=headers)
         assert deletion.status_code == 200, deletion.text
+        repeated_deletion = client.delete(f"/api/posts/{post_id}", headers=headers)
+        assert repeated_deletion.status_code == 404
 
         comment = client.post(
             f"/api/posts/{post_id}/comments",
