@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import time
@@ -251,6 +252,33 @@ def create_database_tables(bind: Engine | None = None) -> None:
             )
         if "deleted_at" not in comment_columns:
             connection.execute(text("ALTER TABLE comments ADD COLUMN deleted_at DATETIME"))
+
+        logger = logging.getLogger("circle")
+        for table_name, column_name, index_name in (
+            ("users", "username", "uq_users_username_lower"),
+            ("users", "email", "uq_users_email_lower"),
+            ("communities", "name", "uq_communities_name_lower"),
+        ):
+            duplicate = connection.execute(
+                text(
+                    f"SELECT lower({column_name}) FROM {table_name} "
+                    f"WHERE {column_name} IS NOT NULL "
+                    f"GROUP BY lower({column_name}) HAVING COUNT(*) > 1 LIMIT 1"
+                )
+            ).first()
+            if duplicate is not None:
+                logger.warning(
+                    "%s values differ only by letter case; skipping unique index %s",
+                    column_name,
+                    index_name,
+                )
+                continue
+            connection.execute(
+                text(
+                    f"CREATE UNIQUE INDEX IF NOT EXISTS {index_name} "
+                    f"ON {table_name}(lower({column_name}))"
+                )
+            )
 
 
 class UserCreate(BaseModel):
