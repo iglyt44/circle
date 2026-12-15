@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+from app.main import LOGIN_MAX_FAILURES_PER_IP
+
 GOOD_PASSWORD = "a-good-password-1"
 
 
@@ -48,3 +50,24 @@ def test_token_requires_exp_and_sub(client, make_user):
         headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.invalid"},
     )
     assert response.status_code in (401, 403)
+
+
+
+def test_failed_login_rate_limit_per_ip(client):
+    for attempt in range(LOGIN_MAX_FAILURES_PER_IP):
+        email = f"ip_limit_{attempt}_{uuid4().hex[:8]}@example.com"
+        response = client.post(
+            "/api/auth/login",
+            json={"email": email, "password": "wrong-password"},
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/api/auth/login",
+        json={
+            "email": f"ip_limit_final_{uuid4().hex[:8]}@example.com",
+            "password": "wrong-password",
+        },
+    )
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
