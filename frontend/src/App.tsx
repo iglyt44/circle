@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Bell,
   ChevronDown,
   Circle,
   Compass,
@@ -17,7 +16,7 @@ import {
   Users,
   X
 } from "lucide-react";
-import { api, type Community, type FeedItem } from "./api";
+import { api, type CommentItem, type Community, type FeedItem } from "./api";
 
 type AuthMode = "login" | "register";
 type SearchData = Awaited<ReturnType<typeof api.search>>;
@@ -47,6 +46,9 @@ export default function App() {
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [postOpen, setPostOpen] = useState(false);
   const [communityOpen, setCommunityOpen] = useState(false);
+  const [selectedPost, setSelectedPost] = useState<FeedItem | null>(null);
+  const [comments, setComments] = useState<CommentItem[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -189,6 +191,41 @@ export default function App() {
     }
   }
 
+  async function openComments(post: FeedItem) {
+    setSelectedPost(post);
+    setCommentsLoading(true);
+    try {
+      setComments(await api.comments(post.id, token));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not load comments.");
+      setComments([]);
+    } finally {
+      setCommentsLoading(false);
+    }
+  }
+
+  async function handleAddComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || !selectedPost) {
+      setAuthMode("login");
+      return;
+    }
+    const data = new FormData(event.currentTarget);
+    const content = String(data.get("content") ?? "").trim();
+    if (!content) return;
+    setBusy(true);
+    try {
+      const created = await api.addComment(token, selectedPost.id, content);
+      setComments((current) => [...current, created]);
+      await refresh();
+      event.currentTarget.reset();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not add comment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleVote(postId: number, value: 1 | -1) {
     if (!token) {
       setAuthMode("login");
@@ -263,8 +300,7 @@ export default function App() {
             )}
           </div>
           <div className="topbar-actions">
-            <button className="icon-button notification-button" aria-label="Notifications" title="Notifications are coming next"><Bell size={19} /></button>
-            {token ? <button className="avatar user-avatar" title="Signed in" onClick={signOut}>Y</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
+            {token ? <button className="avatar user-avatar" title="Sign out" onClick={signOut}>U</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
           </div>
         </header>
 
@@ -316,7 +352,7 @@ export default function App() {
                           <button onClick={() => void handleVote(post.id, -1)} aria-label="Downvote"><ArrowDown size={17} /></button>
                         </div>
                         <span className="post-author"><span className="avatar mini">{initials(post.author_username)}</span> {post.author_username}</span>
-                        <span className="post-comments"><MessageCircle size={16} /> {post.comment_count} comments</span>
+                        <button className="post-comments" onClick={() => void openComments(post)}><MessageCircle size={16} /> {post.comment_count} comments</button>
                       </div>
                     </article>
                   )) : <div className="empty-state"><div className="empty-icon"><MessageCircle size={24} /></div><h3>It's quiet in here.</h3><p>Be the first to start a conversation in this space.</p><button className="button button-dark" onClick={() => token ? setPostOpen(true) : setAuthMode("login")}><Plus size={16} /> Create a post</button></div>}
@@ -385,6 +421,30 @@ export default function App() {
               <label>Title<input name="title" maxLength={200} required placeholder="Give your post a clear title" /></label>
               <label>What's on your mind?<textarea name="content" rows={5} required placeholder="Write something..." /></label>
               <button className="button button-dark full" disabled={busy || !communities.length}>{busy ? "Publishing..." : "Publish post"}<Send size={15} /></button>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {selectedPost && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedPost(null); }}>
+          <section className="modal-card comments-modal">
+            <button className="modal-close" onClick={() => setSelectedPost(null)} aria-label="Close"><X size={18} /></button>
+            <div className="eyebrow">DISCUSSION · c/{selectedPost.community_name}</div>
+            <h2>{selectedPost.title}</h2>
+            <p className="modal-subtitle">{selectedPost.content}</p>
+            <div className="comments-list">
+              {commentsLoading ? <p className="muted tiny">Loading comments...</p> :
+                comments.length ? comments.map((comment) => (
+                  <article className="comment-item" key={comment.id}>
+                    <span className="avatar mini">{initials(comment.author_username)}</span>
+                    <div><strong>{comment.author_username}</strong><p>{comment.content}</p><small>{timeAgo(comment.created_at)}</small></div>
+                  </article>
+                )) : <p className="muted tiny">No comments yet. Start the conversation.</p>}
+            </div>
+            <form className="comment-form" onSubmit={handleAddComment}>
+              <textarea name="content" rows={3} required placeholder={token ? "Add to the conversation..." : "Sign in to comment"} />
+              <button className="button button-dark" disabled={busy}>{busy ? "Sending..." : "Comment"}<Send size={14} /></button>
             </form>
           </section>
         </div>
