@@ -1,23 +1,27 @@
 # Circle
 
 Circle is a Reddit-style community platform. This repository currently contains
-the first small piece of the backend: a FastAPI service with a health-check
-endpoint.
+the FastAPI backend; a web or mobile frontend has not yet been added.
 
-## Project structure
+## Features
 
-```text
-app/
-	__init__.py
-	main.py          # Creates the FastAPI app and API endpoints
-	database.py      # SQLite connection and database sessions
-	models.py        # Database table definitions, including users
-requirements.txt  # Python dependencies
-```
+- Account registration and JWT-based login
+- Communities, memberships, posts, and comments
+- Upvotes and downvotes
+- Public feed and search for posts, communities, and usernames
+- User profiles, follows, and blocks
+- Notifications
+- User reports and administrator moderation
+- Soft deletion for posts and comments
 
-## Run the backend
+## Requirements
 
-Create and activate a virtual environment, then install the dependencies:
+- Python 3.12+
+- SQLite (included with Python)
+
+## Local setup
+
+Create and activate a virtual environment, then install dependencies:
 
 ```bash
 python -m venv .venv
@@ -25,28 +29,50 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Start the development server:
+On Windows PowerShell, activate the environment with:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+Set a secret before starting the API. The application also loads values from a
+local `.env` file:
 
 ```bash
+export JWT_SECRET_KEY="replace-with-a-long-random-secret"
 uvicorn app.main:app --reload
 ```
 
-The API will be available at `http://127.0.0.1:8000`. Visit
-`http://127.0.0.1:8000/health` to check that it is running. The response is:
+On Windows PowerShell:
 
-```json
-{"status": "ok"}
+```powershell
+$env:JWT_SECRET_KEY = "replace-with-a-long-random-secret"
+uvicorn app.main:app --reload
 ```
 
-FastAPI also provides interactive API documentation at
-`http://127.0.0.1:8000/docs`.
+The API is available at `http://127.0.0.1:8000`. Check
+`http://127.0.0.1:8000/health` for the health endpoint and
+`http://127.0.0.1:8000/docs` for interactive API documentation.
 
-## Database setup
+The application creates a local SQLite database named `circle.db` when it
+starts. Do not commit this database or real secrets.
 
-Circle currently uses a local SQLite database named `circle.db`. The file is
-created automatically when the FastAPI server starts. The initial database
-table is `users`, with columns for an ID, username, email, and creation time.
+## Tests
 
-The API supports user creation and listing through `/api/users`. Registration
-and login are available through `/api/auth/register` and `/api/auth/login`.
-Passwords are stored as secure hashes, and login returns a JWT access token.
+Install the test tools and run the suite:
+
+```bash
+pip install pytest httpx
+python -m pytest -q
+```
+
+GitHub Actions runs the same test suite on pushes to `main` and `fix/**`
+branches and on pull requests targeting `main`.
+
+## Authentication and administration
+
+Register through `POST /api/auth/register` and log in through
+`POST /api/auth/login`. Send the returned access token as a bearer token for
+protected operations. The legacy `POST /api/users` registration route also
+requires a password. The user directory and moderation endpoints are
+administrator-only; a newly registered account is not an administrator.
