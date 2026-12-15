@@ -4,12 +4,12 @@ test("a member can register, publish, interact, and review activity", async ({ p
   const suffix = `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
   const author = {
     username: `author_${suffix}`,
-    email: `author_${suffix}@example.test`,
+    email: `author_${suffix}@example.com`,
     password: "Circle-test-password-2026!"
   };
   const reader = {
     username: `reader_${suffix}`,
-    email: `reader_${suffix}@example.test`,
+    email: `reader_${suffix}@example.com`,
     password: "Circle-test-password-2026!"
   };
   const communityName = `e2e_${suffix}`;
