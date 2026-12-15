@@ -28,7 +28,7 @@ test("a member can register, publish, interact, and review activity", async ({ p
   await page.locator(".modal-card").getByLabel("Community name").fill(communityName);
   await page.locator(".modal-card").getByLabel("Description").fill("A browser-driven end-to-end test community.");
   await page.locator(".modal-card").getByRole("button", { name: "Create community" }).click();
-  await expect(page.getByRole("button", { name: communityName })).toBeVisible();
+  await expect(page.getByRole("button", { name: communityName, exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Create post" }).click();
   await page.getByLabel("Community").selectOption({ label: `c/${communityName}` });
