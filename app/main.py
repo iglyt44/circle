@@ -1,14 +1,18 @@
 import os
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from math import ceil
+from threading import Lock
 from typing import Literal
 
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, EmailStr
 from pwdlib import PasswordHash
+from pydantic import BaseModel, ConfigDict, EmailStr
 from sqlalchemy import case, func, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -32,6 +36,57 @@ if not JWT_SECRET_KEY:
     raise RuntimeError("JWT_SECRET_KEY must be configured")
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+LOGIN_MAX_FAILURES = max(1, int(os.getenv("LOGIN_MAX_FAILURES", "5")))
+LOGIN_MAX_FAILURES_PER_IP = max(1, int(os.getenv("LOGIN_MAX_FAILURES_PER_IP", "50")))
+LOGIN_FAILURE_WINDOW_SECONDS = max(
+    1, int(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "900"))
+)
+
+# In-memory throttles protect the prototype from repeated password guessing.
+# For multi-worker or multi-instance deployments, move these counters to Redis.
+_login_limiter_lock = Lock()
+login_account_limiter: defaultdict[str, deque[float]] = defaultdict(deque)
+login_ip_limiter: defaultdict[str, deque[float]] = defaultdict(deque)
+
+
+def _prune_login_failures(events: deque[float], now: float) -> None:
+    while events and now - events[0] >= LOGIN_FAILURE_WINDOW_SECONDS:
+        events.popleft()
+
+
+def get_login_retry_after(email: str, client_ip: str) -> int | None:
+    now = time.monotonic()
+    retry_delays: list[int] = []
+    with _login_limiter_lock:
+        account_events = login_account_limiter[email]
+        ip_events = login_ip_limiter[client_ip]
+        _prune_login_failures(account_events, now)
+        _prune_login_failures(ip_events, now)
+        if len(account_events) >= LOGIN_MAX_FAILURES:
+            retry_delays.append(
+                max(1, ceil(LOGIN_FAILURE_WINDOW_SECONDS - (now - account_events[0])))
+            )
+        if len(ip_events) >= LOGIN_MAX_FAILURES_PER_IP:
+            retry_delays.append(
+                max(1, ceil(LOGIN_FAILURE_WINDOW_SECONDS - (now - ip_events[0])))
+            )
+    return max(retry_delays) if retry_delays else None
+
+
+def record_login_failure(email: str, client_ip: str) -> None:
+    now = time.monotonic()
+    with _login_limiter_lock:
+        account_events = login_account_limiter[email]
+        ip_events = login_ip_limiter[client_ip]
+        _prune_login_failures(account_events, now)
+        _prune_login_failures(ip_events, now)
+        account_events.append(now)
+        ip_events.append(now)
+
+
+def clear_account_login_failures(email: str) -> None:
+    with _login_limiter_lock:
+        login_account_limiter.pop(email, None)
 
 
 def create_database_tables() -> None:
@@ -1874,16 +1929,34 @@ def register_user(
 @app.post("/api/auth/login", response_model=TokenResponse)
 def login_user(
     credentials: LoginRequest,
+    request: Request,
     database: Session = Depends(get_db),
 ) -> TokenResponse:
-    user = database.query(models.User).filter(models.User.email == str(credentials.email)).first()
+    email = str(credentials.email).strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = get_login_retry_after(email, client_ip)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    user = (
+        database.query(models.User)
+        .filter(models.User.email == email)
+        .first()
+    )
     if user is None or user.password_hash is None or not password_hash.verify(
         credentials.password, user.password_hash
     ):
+        record_login_failure(email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+
+    clear_account_login_failures(email)
     return TokenResponse(
         access_token=create_access_token(user),
         token_type="bearer",
