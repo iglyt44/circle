@@ -8,8 +8,6 @@ from math import ceil
 from threading import Lock
 from typing import Literal, cast
 
-from starlette.types import Message
-
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
@@ -21,6 +19,7 @@ from sqlalchemy import case, func, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.types import Message
 
 from app import models
 from app.database import Base, engine, get_db
