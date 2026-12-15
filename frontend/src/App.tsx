@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Bell,
+  CheckCheck,
   ChevronDown,
   Circle,
   Compass,
@@ -16,7 +18,7 @@ import {
   Users,
   X
 } from "lucide-react";
-import { api, type CommentItem, type Community, type FeedItem } from "./api";
+import { api, type CommentItem, type Community, type FeedItem, type NotificationItem, type UserPost, type UserProfile } from "./api";
 
 type AuthMode = "login" | "register";
 type SearchData = Awaited<ReturnType<typeof api.search>>;
@@ -51,6 +53,11 @@ export default function App() {
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profilePosts, setProfilePosts] = useState<UserPost[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   async function refresh() {
     setLoading(true);
@@ -72,6 +79,66 @@ export default function App() {
   useEffect(() => {
     void refresh();
   }, [token]);
+
+  useEffect(() => {
+    if (!token) {
+      setNotifications([]);
+      return;
+    }
+    api.notifications(token).then(setNotifications).catch(() => setNotifications([]));
+  }, [token]);
+
+  function getSignedInUserId() {
+    if (!token) return null;
+    try {
+      const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      const decoded = JSON.parse(window.atob(payload));
+      const id = Number(decoded.sub);
+      return Number.isInteger(id) && id > 0 ? id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function openProfile(userId: number) {
+    setProfileLoading(true);
+    setNotificationsOpen(false);
+    try {
+      const [nextProfile, nextPosts] = await Promise.all([api.profile(userId), api.userPosts(userId)]);
+      setProfile(nextProfile);
+      setProfilePosts(nextPosts);
+      setTab("home");
+      setActiveCommunity(null);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not load profile.");
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  async function openNotifications() {
+    if (!token) {
+      setAuthMode("login");
+      return;
+    }
+    setNotificationsOpen((open) => !open);
+    setProfile(null);
+    try {
+      setNotifications(await api.notifications(token));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not load notifications.");
+    }
+  }
+
+  async function readNotification(item: NotificationItem) {
+    if (!token) return;
+    try {
+      await api.markNotificationRead(token, item.id);
+      setNotifications((current) => current.map((entry) => entry.id === item.id ? { ...entry, is_read: true } : entry));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not update notification.");
+    }
+  }
 
   useEffect(() => {
     if (!query.trim()) {
@@ -296,13 +363,14 @@ export default function App() {
                 <div className="search-group-title">Communities</div>
                 {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
                 <div className="search-group-title">People</div>
-                {searchData.users.slice(0, 3).map((item) => <div className="search-person" key={item.id}><span className="avatar mini">{initials(item.username)}</span><span>{item.username}</span></div>)}
+                {searchData.users.slice(0, 3).map((item) => <div className="search-person" key={item.id}><span className="avatar mini">{initials(item.username)}</span><button className="profile-search-link" onClick={() => { setQuery(""); void openProfile(item.id); }}>{item.username}</button></div>)}
                 {!searchData.posts.length && !searchData.communities.length && !searchData.users.length && <p className="muted tiny search-empty">No results found.</p>}
               </div>
             )}
           </div>
           <div className="topbar-actions">
-            {token ? <button className="avatar user-avatar" title="Sign out" onClick={signOut}>U</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
+            {token && <button className="icon-button notification-button" title="Notifications" onClick={() => void openNotifications()}><Bell size={19} />{notifications.some((item) => !item.is_read) && <span className="notification-dot" />}</button>}
+            {token ? <button className="avatar user-avatar" title="View profile" onClick={() => { const id = getSignedInUserId(); if (id) void openProfile(id); }}>U</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
           </div>
         </header>
 
@@ -320,7 +388,31 @@ export default function App() {
             {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss"><X size={14} /></button></div>}
             {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={14} /></button></div>}
 
-            {tab === "communities" && !activeCommunity ? (
+            {notificationsOpen ? (
+              <section className="feature-panel">
+                <div className="page-heading"><div><div className="eyebrow">YOUR ACTIVITY</div><h1>Notifications</h1><p>Updates from people and conversations around Circle.</p></div></div>
+                {notifications.length ? <div className="notification-list">{notifications.map((item) => (
+                  <article className={`notification-item ${item.is_read ? "" : "unread"}`} key={item.id}>
+                    <div className="notification-symbol"><Bell size={16} /></div>
+                    <div className="notification-copy"><strong>{item.message}</strong><small>{timeAgo(item.created_at)} · {item.type}</small></div>
+                    {!item.is_read && <button className="icon-button" title="Mark as read" onClick={() => void readNotification(item)}><CheckCheck size={17} /></button>}
+                  </article>
+                ))}</div> : <div className="empty-state"><h3>You're all caught up.</h3><p>New activity will show up here.</p></div>}
+              </section>
+            ) : profileLoading ? <div className="loading-card"><span className="spinner" /> Loading profile...</div> : profile ? (
+              <section className="feature-panel">
+                <div className="profile-header">
+                  <span className="profile-avatar">{initials(profile.username)}</span>
+                  <div><div className="eyebrow">CIRCLE MEMBER</div><h1>{profile.username}</h1><p>Member since {new Date(profile.created_at).toLocaleDateString()}</p></div>
+                </div>
+                <div className="profile-stats">
+                  <div><strong>{profile.karma}</strong><span>Karma</span></div><div><strong>{profile.post_count}</strong><span>Posts</span></div><div><strong>{profile.comment_count}</strong><span>Comments</span></div><div><strong>{profile.follower_count}</strong><span>Followers</span></div><div><strong>{profile.following_count}</strong><span>Following</span></div>
+                </div>
+                <div className="rail-heading"><strong>Posts by {profile.username}</strong></div>
+                <div className="feed-list">{profilePosts.length ? profilePosts.map((post) => <article className="post-card" key={post.id}><div className="post-meta"><strong>c/{post.community_name}</strong><span>·</span><span>{timeAgo(post.created_at)}</span></div><h2>{post.title}</h2><p className="post-content">{post.content}</p><div className="post-footer"><span>{post.score} points</span><span>{post.comment_count} comments</span></div></article>) : <div className="empty-state"><h3>No posts yet.</h3><p>This member hasn't posted anything.</p></div>}</div>
+                <button className="button button-outline compact" onClick={() => setProfile(null)}>Back to feed</button>
+              </section>
+            ) : tab === "communities" && !activeCommunity ? (
               <div className="community-grid">
                 {communities.map((community, index) => (
                   <article className="community-card" key={community.id}>
