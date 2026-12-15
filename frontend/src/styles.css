@@ -175,7 +175,7 @@ button { cursor: pointer; }
   .mobile-brand svg { color: var(--blue); }
   .search-wrap { width: 100%; padding: 0 9px; }
   .search-wrap input { height: 38px; font-size: 11px; }
-  .notification-button { display: none; }
+  .notification-button { display: inline-grid; width: 32px; height: 32px; }
   .topbar-actions { gap: 5px; }
   .topbar-actions .button { padding: 8px 10px; font-size: 10px; }
   .content-grid { padding: 28px 15px 45px; }
