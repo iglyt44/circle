@@ -105,48 +105,86 @@ def create_database_tables() -> None:
             column["name"]
             for column in inspect(connection).get_columns("notifications")
         }
-        post_id_nullable = next(
-            column["nullable"]
+        if "user_id" in notification_columns and "recipient_id" not in notification_columns:
+            connection.execute(
+                text("ALTER TABLE notifications RENAME COLUMN user_id TO recipient_id")
+            )
+        if "related_post_id" in notification_columns and "post_id" not in notification_columns:
+            connection.execute(
+                text("ALTER TABLE notifications RENAME COLUMN related_post_id TO post_id")
+            )
+
+        notification_columns = {
+            column["name"]
             for column in inspect(connection).get_columns("notifications")
-            if column["name"] == "post_id"
+        }
+        post_id_column = next(
+            (
+                column
+                for column in inspect(connection).get_columns("notifications")
+                if column["name"] == "post_id"
+            ),
+            None,
         )
-        if "type" in notification_columns and not post_id_nullable:
+        notification_type_sql = text(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
+        )
+        notification_sql = connection.execute(notification_type_sql).scalar() or ""
+        needs_notification_rebuild = (
+            post_id_column is not None and not post_id_column["nullable"]
+        ) or "'follow'" not in notification_sql
+
+        if needs_notification_rebuild:
             connection.execute(text("ALTER TABLE notifications RENAME TO notifications_old"))
             connection.execute(
                 text(
                     "CREATE TABLE notifications ("
                     "id INTEGER NOT NULL PRIMARY KEY, "
                     "recipient_id INTEGER NOT NULL, "
-                    "actor_id INTEGER NOT NULL, "
+                    "actor_id INTEGER, "
                     "post_id INTEGER, "
-                    "type VARCHAR(20) NOT NULL, "
-                    "message VARCHAR(255) NOT NULL, "
+                    "type VARCHAR(50) NOT NULL, "
+                    "message TEXT NOT NULL, "
                     "is_read BOOLEAN DEFAULT '0', "
+                    "related_comment_id INTEGER, "
                     "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
                     "CONSTRAINT ck_notification_type CHECK "
                     "(type IN ('comment', 'vote', 'follow')), "
                     "FOREIGN KEY(recipient_id) REFERENCES users (id), "
                     "FOREIGN KEY(actor_id) REFERENCES users (id), "
-                    "FOREIGN KEY(post_id) REFERENCES posts (id)"
+                    "FOREIGN KEY(post_id) REFERENCES posts (id), "
+                    "FOREIGN KEY(related_comment_id) REFERENCES comments (id)"
                     ")"
                 )
             )
-            connection.execute(
-                text(
-                    "INSERT INTO notifications "
-                    "(id, recipient_id, actor_id, post_id, type, message, is_read, created_at) "
-                    "SELECT id, recipient_id, actor_id, post_id, type, message, is_read, "
-                    "created_at "
-                    "FROM notifications_old"
+            if "related_comment_id" in notification_columns:
+                connection.execute(
+                    text(
+                        "INSERT INTO notifications "
+                        "(id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, related_comment_id, created_at) "
+                        "SELECT id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, related_comment_id, created_at "
+                        "FROM notifications_old"
+                    )
                 )
-            )
+            else:
+                connection.execute(
+                    text(
+                        "INSERT INTO notifications "
+                        "(id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, related_comment_id, created_at) "
+                        "SELECT id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, NULL, created_at "
+                        "FROM notifications_old"
+                    )
+                )
             connection.execute(text("DROP TABLE notifications_old"))
-        notification_type_sql = text(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
-        )
-        notification_sql = connection.execute(notification_type_sql).scalar() or ""
-        if "'follow'" not in notification_sql:
-            raise RuntimeError("Notifications table migration did not add follow support")
+
+        notification_columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("notifications")
+        }
         if "related_comment_id" not in notification_columns:
             connection.execute(
                 text(
@@ -1409,7 +1447,7 @@ def vote_on_post(
         database.add(
             models.Vote(
                 user_id=current_user.id,
-                related_post_id=post_id,
+                post_id=post_id,
                 value=vote.value,
             )
         )
