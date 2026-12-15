@@ -210,7 +210,8 @@ export default function App() {
       setAuthMode("login");
       return;
     }
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const content = String(data.get("content") ?? "").trim();
     if (!content) return;
     setBusy(true);
@@ -218,7 +219,7 @@ export default function App() {
       const created = await api.addComment(token, selectedPost.id, content);
       setComments((current) => [...current, created]);
       await refresh();
-      event.currentTarget.reset();
+      form.reset();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not add comment.");
     } finally {
