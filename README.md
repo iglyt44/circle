@@ -1,27 +1,26 @@
 # Circle
 
-Circle is a Reddit-style community platform. This repository currently contains
-the FastAPI backend; a web or mobile frontend has not yet been added.
+Circle is a Reddit-style community platform with a FastAPI backend and a React + TypeScript web frontend.
 
 ## Features
 
 - Account registration and JWT-based login
-- Communities, memberships, posts, and comments
-- Upvotes and downvotes
-- Public feed and search for posts, communities, and usernames
-- User profiles, follows, and blocks
-- Notifications
+- Community discovery, creation, and membership
+- Feed, post creation, comments, upvotes, and downvotes
+- Search for posts, communities, and users
+- Member profiles, follows, blocks, and notifications
 - User reports and administrator moderation
 - Soft deletion for posts and comments
 
 ## Requirements
 
 - Python 3.12+
+- Node.js 22+
 - SQLite (included with Python)
 
-## Local setup
+## Run locally
 
-Create and activate a virtual environment, then install dependencies:
+Create and activate a Python virtual environment, then install backend dependencies:
 
 ```bash
 python -m venv .venv
@@ -29,38 +28,30 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-On Windows PowerShell, activate the environment with:
+On Windows PowerShell:
 
 ```powershell
 .venv\Scripts\Activate.ps1
 ```
 
-Set a secret before starting the API. The application also loads values from a
-local `.env` file:
+Set a local JWT secret and start the API:
 
 ```bash
 export JWT_SECRET_KEY="replace-with-a-long-random-secret"
 uvicorn app.main:app --reload
 ```
 
-On Windows PowerShell:
+PowerShell:
 
 ```powershell
 $env:JWT_SECRET_KEY = "replace-with-a-long-random-secret"
 uvicorn app.main:app --reload
 ```
 
-The API is available at `http://127.0.0.1:8000`. Check
-`http://127.0.0.1:8000/health` for the health endpoint and
-`http://127.0.0.1:8000/docs` for interactive API documentation.
+The API is available at `http://127.0.0.1:8000`; health checks are at
+`/health` and interactive API docs are at `/docs`.
 
-The application creates a local SQLite database named `circle.db` when it
-starts. Do not commit this database or real secrets.
-
-## Frontend
-
-The React + TypeScript frontend lives in `frontend/`. Start the backend in
-one terminal, then in a second terminal run:
+In a second terminal, start the frontend:
 
 ```bash
 cd frontend
@@ -68,33 +59,54 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` and `/health` requests to
-the local FastAPI server. For a production build, run `npm run build` from
-`frontend/`. Set `VITE_API_BASE_URL` when the API is served from a different
-base URL; that deployment must also configure the appropriate CORS policy or
-a same-origin reverse proxy.
+Open `http://localhost:5173`. Vite proxies `/api` and `/health` to the
+local FastAPI server. Set `VITE_API_BASE_URL` only when using a different API
+origin and configure the matching CORS policy or same-origin reverse proxy.
 
-The current frontend includes account registration and login, the community
-directory, feed, search, post creation, voting, and comment discussions. The
-JWT is held in browser session storage for this prototype; production should
-move authentication to secure, HttpOnly cookies and add CSRF protection.
+The default local database is `circle.db`. Set `DATABASE_URL` to use a
+different SQLAlchemy database URL. Never commit real secrets or database files.
 
 ## Tests
 
-Install the test tools and run the suite:
+Backend tests:
 
 ```bash
 pip install pytest httpx
 python -m pytest -q
 ```
 
-GitHub Actions runs the same test suite on pushes to `main` and `fix/**`
-branches and on pull requests targeting `main`.
+Frontend production build:
 
-## Authentication and administration
+```bash
+cd frontend
+npm run build
+```
+
+Browser end-to-end test (Chromium):
+
+```bash
+cd frontend
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+Playwright starts its own FastAPI and Vite servers and uses the isolated
+`circle-e2e.db` SQLite database. It exercises registration, community and post
+creation, a second member's vote and comment, and the author's profile and
+notifications. The E2E database is separate from the normal `circle.db`.
+
+GitHub Actions runs backend tests, the frontend production build, and the
+Chromium browser journey on relevant pull requests to `main`.
+
+## Authentication and production notes
 
 Register through `POST /api/auth/register` and log in through
-`POST /api/auth/login`. Send the returned access token as a bearer token for
-protected operations. The legacy `POST /api/users` registration route also
-requires a password. The user directory and moderation endpoints are
-administrator-only; a newly registered account is not an administrator.
+`POST /api/auth/login`. Protected API requests use the returned bearer token.
+The legacy `POST /api/users` registration route also requires a password.
+The user directory and moderation endpoints are administrator-only.
+
+The frontend currently stores its short-lived JWT in browser session storage
+for this prototype. Before production, move authentication to secure HttpOnly
+cookies with CSRF protection, configure deployment secrets, and run a
+browser-driven smoke test against the deployed environment.
