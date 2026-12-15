@@ -908,8 +908,8 @@ def get_community_response(
     community: models.Community,
 ) -> CommunityResponse:
     member_count = (
-        database.query(func.count(models.CommunityMember.id))
-        .filter(models.CommunityMember.community_id == community.id)
+        database.query(func.count(models.Membership.id))
+        .filter(models.Membership.community_id == community.id)
         .scalar()
     )
     return CommunityResponse(
@@ -955,10 +955,10 @@ def join_community(
             detail="Community not found",
         )
     existing_member = (
-        database.query(models.CommunityMember)
+        database.query(models.Membership)
         .filter(
-            models.CommunityMember.user_id == current_user.id,
-            models.CommunityMember.community_id == community_id,
+            models.Membership.user_id == current_user.id,
+            models.Membership.community_id == community_id,
         )
         .first()
     )
@@ -968,7 +968,7 @@ def join_community(
             detail="User is already a community member",
         )
 
-    member = models.CommunityMember(
+    member = models.Membership(
         user_id=current_user.id,
         community_id=community.id,
     )
@@ -978,7 +978,7 @@ def join_community(
     return CommunityMemberResponse(
         id=current_user.id,
         username=current_user.username,
-        joined_at=member.joined_at,
+        joined_at=member.created_at,
     )
 
 
@@ -995,10 +995,10 @@ def leave_community(
             detail="Community not found",
         )
     member = (
-        database.query(models.CommunityMember)
+        database.query(models.Membership)
         .filter(
-            models.CommunityMember.user_id == current_user.id,
-            models.CommunityMember.community_id == community_id,
+            models.Membership.user_id == current_user.id,
+            models.Membership.community_id == community_id,
         )
         .first()
     )
@@ -1032,11 +1032,11 @@ def list_community_members(
         database.query(
             models.User.id,
             models.User.username,
-            models.CommunityMember.joined_at,
+            models.Membership.created_at,
         )
-        .join(models.User, models.CommunityMember.user_id == models.User.id)
-        .filter(models.CommunityMember.community_id == community_id)
-        .order_by(models.CommunityMember.id)
+        .join(models.User, models.Membership.user_id == models.User.id)
+        .filter(models.Membership.community_id == community_id)
+        .order_by(models.Membership.id)
         .offset(offset)
         .limit(limit)
         .all()
@@ -1119,7 +1119,7 @@ def delete_post(
             detail="Only the post author can delete this post",
         )
     post.is_deleted = True
-    post.deleted_at = datetime.now(timezone.utc)
+    post.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Post deleted"}
 
@@ -1288,7 +1288,7 @@ def delete_comment(
             detail="Only the comment author can delete this comment",
         )
     comment.is_deleted = True
-    comment.deleted_at = datetime.now(timezone.utc)
+    comment.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Comment deleted"}
 
@@ -1619,7 +1619,7 @@ def admin_delete_post(
             detail="Post not found",
         )
     post.is_deleted = True
-    post.deleted_at = datetime.now(timezone.utc)
+    post.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Post deleted"}
 
@@ -1637,7 +1637,7 @@ def admin_delete_comment(
             detail="Comment not found",
         )
     comment.is_deleted = True
-    comment.deleted_at = datetime.now(timezone.utc)
+    comment.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Comment deleted"}
 
