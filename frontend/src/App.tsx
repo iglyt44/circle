@@ -91,8 +91,11 @@ export default function App() {
   function getSignedInUserId() {
     if (!token) return null;
     try {
-      const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-      const decoded = JSON.parse(window.atob(payload));
+      const payload = token.split(".")[1];
+      if (!payload) return null;
+      const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+      const decoded = JSON.parse(window.atob(padded));
       const id = Number(decoded.sub);
       return Number.isInteger(id) && id > 0 ? id : null;
     } catch {
@@ -370,7 +373,7 @@ export default function App() {
           </div>
           <div className="topbar-actions">
             {token && <button className="icon-button notification-button" title="Notifications" onClick={() => void openNotifications()}><Bell size={19} />{notifications.some((item) => !item.is_read) && <span className="notification-dot" />}</button>}
-            {token ? <button className="avatar user-avatar" title="View profile" onClick={() => { const id = getSignedInUserId(); if (id) void openProfile(id); }}>U</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
+            {token ? <button className="avatar user-avatar" title="View profile" aria-label="View your profile" onClick={() => { const id = getSignedInUserId(); if (id) void openProfile(id); }}>{initials(profile?.username ?? "You")}</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
           </div>
         </header>
 
