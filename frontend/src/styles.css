@@ -189,3 +189,17 @@ button { cursor: pointer; }
   .community-grid { grid-template-columns: 1fr; }
   .modal-card { padding: 25px 20px; }
 }
+
+.post-comments { display: inline-flex; align-items: center; gap: 6px; padding: 3px 0; border: 0; background: transparent; color: #9aa0aa; font-size: 10px; }
+.post-comments:hover { color: var(--blue); }
+.comments-modal { width: min(100%, 560px); }
+.comments-list { display: flex; flex-direction: column; gap: 15px; max-height: 330px; overflow: auto; padding: 4px 0 18px; border-bottom: 1px solid #edf0f3; }
+.comment-item { display: flex; align-items: flex-start; gap: 10px; }
+.comment-item > div { flex: 1; min-width: 0; }
+.comment-item strong { color: #4c5665; font-size: 10px; }
+.comment-item p { margin: 4px 0; color: #737d8a; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-item small { color: #a6acb5; font-size: 9px; }
+.comment-form { display: flex; align-items: flex-end; gap: 10px; margin-top: 15px; }
+.comment-form textarea { flex: 1; min-width: 0; padding: 10px 11px; resize: vertical; border: 1px solid #e5e8ee; border-radius: 8px; outline: 0; background: #fbfcfd; color: #303846; font-size: 11px; }
+.comment-form textarea:focus { border-color: #b9c6ff; box-shadow: 0 0 0 3px #edf1ff; background: #fff; }
+@media (max-width: 480px) { .comment-form { align-items: stretch; flex-direction: column; } .comment-form .button { align-self: flex-end; } }
