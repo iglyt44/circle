@@ -78,11 +78,11 @@ def test_follow_unfollow_lists_counts_notifications_and_blocking() -> None:
             assert relationship.follower_id == follower_id
             notifications = (
                 database.query(Notification)
-                .filter_by(recipient_id=following_id, actor_id=follower_id, type="follow")
+                .filter_by(user_id=following_id, actor_id=follower_id, type="follow")
                 .all()
             )
             assert len(notifications) == 1
-            assert notifications[0].post_id is None
+            assert notifications[0].related_post_id is None
 
         profile = client.get(f"/api/users/{following_id}")
         assert profile.status_code == 200, profile.text
@@ -122,7 +122,7 @@ def test_follow_unfollow_lists_counts_notifications_and_blocking() -> None:
         with SessionLocal() as database:
             assert (
                 database.query(Notification)
-                .filter_by(recipient_id=following_id, actor_id=follower_id, type="follow")
+                .filter_by(user_id=following_id, actor_id=follower_id, type="follow")
                 .count()
                 == 1
             )
