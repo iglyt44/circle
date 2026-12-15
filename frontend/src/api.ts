@@ -20,6 +20,15 @@ export type Community = {
   member_count: number;
 };
 
+export type CommentItem = {
+  id: number;
+  content: string;
+  author_id: number;
+  post_id: number;
+  created_at: string;
+  author_username: string;
+};
+
 type AuthResponse = { access_token: string; token_type: string };
 type UserResponse = { id: number; username: string; email: string; created_at: string };
 
@@ -80,6 +89,13 @@ export const api = {
       token,
       { method: "POST", body: JSON.stringify({ value }) }
     ),
+  comments: (postId: number, token?: string | null) =>
+    request<CommentItem[]>(`/api/posts/${postId}/comments`, token),
+  addComment: (token: string, postId: number, content: string) =>
+    request<CommentItem>(`/api/posts/${postId}/comments`, token, {
+      method: "POST",
+      body: JSON.stringify({ content })
+    }),
   search: (query: string) =>
     request<{
       posts: FeedItem[];
