@@ -203,3 +203,26 @@ button { cursor: pointer; }
 .comment-form textarea { flex: 1; min-width: 0; padding: 10px 11px; resize: vertical; border: 1px solid #e5e8ee; border-radius: 8px; outline: 0; background: #fbfcfd; color: #303846; font-size: 11px; }
 .comment-form textarea:focus { border-color: #b9c6ff; box-shadow: 0 0 0 3px #edf1ff; background: #fff; }
 @media (max-width: 480px) { .comment-form { align-items: stretch; flex-direction: column; } .comment-form .button { align-self: flex-end; } }
+
+
+/* Profile and notification screens */
+.notification-button { position: relative; }
+.notification-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #e36b65; border: 1px solid #fff; }
+.feature-panel { min-width: 0; }
+.notification-list { display: flex; flex-direction: column; gap: 9px; }
+.notification-item { display: flex; align-items: center; gap: 13px; padding: 15px; background: #fff; border: 1px solid var(--line); border-radius: 11px; }
+.notification-item.unread { background: #f7f8ff; border-color: #dfe5ff; }
+.notification-symbol { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: var(--blue-soft); color: var(--blue); }
+.notification-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.notification-copy strong { color: #4b5360; font-size: 12px; }
+.notification-copy small { color: #9ba2ad; font-size: 10px; }
+.profile-header { display: flex; align-items: center; gap: 18px; margin-bottom: 25px; }
+.profile-avatar { width: 68px; height: 68px; display: grid; place-items: center; border-radius: 22px; background: #e9edff; color: #5268ce; font: 800 22px Manrope, sans-serif; }
+.profile-header h1 { margin: 7px 0 5px; font: 800 28px Manrope, sans-serif; color: var(--ink); }
+.profile-header p { margin: 0; color: var(--muted); font-size: 11px; }
+.profile-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin-bottom: 28px; }
+.profile-stats > div { display: flex; flex-direction: column; gap: 5px; padding: 14px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.profile-stats strong { color: #303847; font: 800 18px Manrope, sans-serif; }
+.profile-stats span { color: #9ba2ad; font-size: 9px; }
+.profile-search-link { padding: 0; border: 0; background: transparent; color: #536bd1; font-size: 12px; font-weight: 600; }
+@media (max-width: 640px) { .profile-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .profile-header h1 { font-size: 23px; } }
