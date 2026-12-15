@@ -57,6 +57,28 @@ The API is available at `http://127.0.0.1:8000`. Check
 The application creates a local SQLite database named `circle.db` when it
 starts. Do not commit this database or real secrets.
 
+## Frontend
+
+The React + TypeScript frontend lives in `frontend/`. Start the backend in
+one terminal, then in a second terminal run:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` and `/health` requests to
+the local FastAPI server. For a production build, run `npm run build` from
+`frontend/`. Set `VITE_API_BASE_URL` when the API is served from a different
+base URL; that deployment must also configure the appropriate CORS policy or
+a same-origin reverse proxy.
+
+The current frontend includes account registration and login, the community
+directory, feed, search, post creation, voting, and comment discussions. The
+JWT is held in browser session storage for this prototype; production should
+move authentication to secure, HttpOnly cookies and add CSRF protection.
+
 ## Tests
 
 Install the test tools and run the suite:
