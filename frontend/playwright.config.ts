@@ -21,7 +21,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
-        JWT_SECRET_KEY: "local-e2e-only-secret",
+        JWT_SECRET_KEY: "local-e2e-only-secret-key-with-32-plus-bytes",
         DATABASE_URL: "sqlite:///./circle-e2e.db"
       }
     },
