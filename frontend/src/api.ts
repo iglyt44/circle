@@ -51,6 +51,9 @@ type SearchPostItem = {
   comment_count: number;
 };
 type UserResponse = { id: number; username: string; email: string; created_at: string };
+export type UserProfile = { id: number; username: string; created_at: string; post_count: number; comment_count: number; karma: number; follower_count: number; following_count: number };
+export type UserPost = { id: number; title: string; content: string; community_name: string; created_at: string; upvotes: number; downvotes: number; score: number; comment_count: number };
+export type NotificationItem = { id: number; actor_username: string; post_id: number | null; type: "comment" | "vote" | "follow"; message: string; is_read: boolean; created_at: string };
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -116,6 +119,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ content })
     }),
+  profile: (userId: number) => request<UserProfile>(`/api/users/${userId}`),
+  userPosts: (userId: number) => request<UserPost[]>(`/api/users/${userId}/posts`),
+  notifications: (token: string) => request<NotificationItem[]>("/api/notifications", token),
+  markNotificationRead: (token: string, notificationId: number) =>
+    request<{ detail: string }>(`/api/notifications/${notificationId}/read`, token, { method: "POST" }),
   search: (query: string) =>
     request<{
       posts: SearchPostItem[];
