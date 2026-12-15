@@ -55,20 +55,19 @@ test("a member can register, publish, interact, and review activity", async ({ p
   await expect(page.getByText(commentText)).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.getByRole("button", { name: "Create your account" }).click();
-  await page.getByLabel("Username").fill(author.username);
-  await page.getByLabel("Email").fill(author.email);
-  await page.getByLabel("Password").fill(author.password);
-  await page.getByRole("button", { name: /Create account/ }).click();
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await page.locator(".modal-card").getByLabel("Email").fill(author.email);
+  await page.locator(".modal-card").getByLabel("Password").fill(author.password);
+  await page.locator(".modal-card").getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Welcome back.")).toBeVisible();
 
   await page.getByRole("button", { name: "Notifications" }).click();
   await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
-  await expect(page.getByText(new RegExp(reader.username + " commented on your post"))).toBeVisible();
-  await expect(page.getByText(new RegExp(reader.username + " upvoted your post"))).toBeVisible();
+  await expect(page.getByText(`${reader.username} commented on your post`)).toBeVisible();
+  await expect(page.getByText(`${reader.username} voted on your post`)).toBeVisible();
 
   await page.getByRole("button", { name: "View your profile" }).click();
   await expect(page.getByRole("heading", { name: author.username })).toBeVisible();
-  await expect(page.locator(".profile-stats")).toContainText("1");
+  await expect(page.locator(".profile-stats > div").nth(1).locator("strong")).toHaveText("1");
   await expect(page.getByRole("heading", { name: postTitle })).toBeVisible();
 });
