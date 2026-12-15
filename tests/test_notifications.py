@@ -8,7 +8,7 @@ from app.models import Notification
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[int, str, str]:
-    username = f"notification_user_{suffix}"
+    username = f"notification_user_{suffix[:8]}"
     email = f"{username}@example.com"
     password = "notification password"
     registration = client.post(
