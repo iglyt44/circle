@@ -56,6 +56,21 @@ export type UserPost = { id: number; title: string; content: string; community_n
 export type NotificationItem = { id: number; actor_username: string; post_id: number | null; type: "comment" | "vote" | "follow"; message: string; is_read: boolean; created_at: string };
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "";
+export const COMMUNITY_PAGE_SIZE = 100;
+
+type ValidationIssue = { loc?: Array<string | number>; msg?: string };
+
+// FastAPI returns a string for most errors but a list of issues for 422
+// validation errors; turn either into a readable message.
+function describeError(detail: unknown, status: number): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const issue = detail[0] as ValidationIssue;
+    const field = issue.loc?.filter((part) => part !== "body").join(".");
+    if (issue.msg) return field ? `${field}: ${issue.msg}` : issue.msg;
+  }
+  return `Request failed (${status})`;
+}
 
 async function request<T>(
   path: string,
@@ -63,23 +78,28 @@ async function request<T>(
   init: RequestInit = {}
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
+  headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
-
   const response = await fetch(`${apiBase}${path}`, { ...init, headers });
-  const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = payload?.detail;
-    throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status})`);
+    let detail: unknown = response.statusText;
+    try {
+      const body = await response.json();
+      detail = body.detail ?? body;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(describeError(detail, response.status));
   }
-  return payload as T;
+  if (response.status === 204) return undefined as T;
+  return response.json();
 }
 
 export const api = {
+  health: () => request<{ status: string }>("/health"),
   feed: (token?: string | null) => request<FeedItem[]>("/api/feed", token),
-  communities: (token?: string | null) => request<Community[]>("/api/communities", token),
+  communities: (token?: string | null, offset = 0, limit = COMMUNITY_PAGE_SIZE) =>
+    request<Community[]>(`/api/communities?limit=${limit}&offset=${offset}`, token),
   login: (email: string, password: string) =>
     request<AuthResponse>("/api/auth/login", null, {
       method: "POST",
