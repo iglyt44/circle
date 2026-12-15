@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import Comment, Community, Post, User
+from app.models import Comment, Post, User
 
 
 def test_create_and_list_comments() -> None:
