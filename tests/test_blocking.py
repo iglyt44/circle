@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import Comment, Post, User, UserBlock, Vote
+from app.models import Comment, Post, UserBlock, Vote
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[int, str, str]:
