@@ -192,6 +192,9 @@ def create_database_tables() -> None:
                     "related_comment_id INTEGER REFERENCES comments(id)"
                 )
             )
+        connection.execute(
+            text("UPDATE reports SET status = 'pending' WHERE status = 'open'")
+        )
         post_columns = {
             column["name"] for column in inspect(connection).get_columns("posts")
         }
@@ -1547,7 +1550,10 @@ def build_report_response(report: models.Report) -> ReportResponse:
         post_id=report.post_id,
         comment_id=report.comment_id,
         reason=report.reason,
-        status=cast(Literal["pending", "reviewed", "dismissed", "actioned"], report.status),
+        status=cast(
+            Literal["pending", "reviewed", "dismissed", "actioned"],
+            report.status,
+        ),
         created_at=report.created_at,
     )
 
