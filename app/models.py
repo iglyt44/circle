@@ -131,6 +131,7 @@ class Post(Base):
         UTCDateTime(), server_default=func.now()
     )
     updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class Comment(Base):
@@ -147,6 +148,7 @@ class Comment(Base):
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), server_default=func.now()
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class Vote(Base):
@@ -167,15 +169,23 @@ class Vote(Base):
 
 class Notification(Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "type IN ('comment', 'vote', 'follow')",
+            name="ck_notification_type",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(
+        "recipient_id", ForeignKey("users.id"), index=True
+    )
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     type: Mapped[str] = mapped_column(String(50), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     is_read: Mapped[bool] = mapped_column(default=False, server_default="0")
     related_post_id: Mapped[int | None] = mapped_column(
-        ForeignKey("posts.id"), nullable=True
+        "post_id", ForeignKey("posts.id"), nullable=True
     )
     related_comment_id: Mapped[int | None] = mapped_column(
         ForeignKey("comments.id"), nullable=True
@@ -191,7 +201,9 @@ class Report(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default="open")
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending"
+    )
     post_id: Mapped[int | None] = mapped_column(ForeignKey("posts.id"), nullable=True)
     comment_id: Mapped[int | None] = mapped_column(
         ForeignKey("comments.id"), nullable=True

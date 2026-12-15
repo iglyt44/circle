@@ -1,7 +1,5 @@
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
-
 
 def test_communities_are_listed_newest_first(client, make_user):
     user = make_user()

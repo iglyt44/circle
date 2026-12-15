@@ -6,7 +6,7 @@ from app.main import app
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[int, str, str]:
-    username = f"profile_user_{suffix}"
+    username = f"profile_user_{suffix[:8]}"
     email = f"{username}@example.com"
     password = "profile password"
     registration = client.post(

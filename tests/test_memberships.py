@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import CommunityMember
+from app.models import Membership
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[int, str, str]:
@@ -63,7 +63,7 @@ def test_join_leave_and_list_community_members() -> None:
 
         with SessionLocal() as database:
             membership = (
-                database.query(CommunityMember)
+                database.query(Membership)
                 .filter_by(user_id=user_id, community_id=community_id)
                 .one()
             )
@@ -93,7 +93,7 @@ def test_join_leave_and_list_community_members() -> None:
 
         with SessionLocal() as database:
             assert (
-                database.query(CommunityMember)
+                database.query(Membership)
                 .filter_by(user_id=user_id, community_id=community_id)
                 .count()
                 == 0

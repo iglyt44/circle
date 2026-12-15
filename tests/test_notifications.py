@@ -8,7 +8,7 @@ from app.models import Notification
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[int, str, str]:
-    username = f"notification_user_{suffix}"
+    username = f"notification_user_{suffix[:8]}"
     email = f"{username}@example.com"
     password = "notification password"
     registration = client.post(
@@ -94,13 +94,13 @@ def test_interaction_notifications_and_access_control() -> None:
         with SessionLocal() as database:
             notifications = (
                 database.query(Notification)
-                .filter_by(recipient_id=author_id)
+                .filter_by(user_id=author_id)
                 .order_by(Notification.id)
                 .all()
             )
             assert len(notifications) == 2
             assert all(notification.actor_id == actor_id for notification in notifications)
-            assert all(notification.post_id == post_id for notification in notifications)
+            assert all(notification.related_post_id == post_id for notification in notifications)
 
         listed = client.get("/api/notifications", headers=author_headers)
         assert listed.status_code == 200, listed.text

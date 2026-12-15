@@ -1,20 +1,29 @@
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+import logging
 import os
-from typing import Literal
+import re
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from math import ceil
+from threading import Lock
+from typing import Literal, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
-from dotenv import load_dotenv
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, EmailStr
 import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
-from sqlalchemy.exc import IntegrityError
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from sqlalchemy import case, func, inspect, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.types import Message
 
-from app.database import Base, engine, get_db
 from app import models
+from app.database import Base, engine, get_db
 
 load_dotenv()
 
@@ -25,6 +34,38 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Circle API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def enforce_request_body_limit(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_REQUEST_BODY_BYTES:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={"detail": "Request body too large"},
+                )
+        except ValueError:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"detail": "Invalid Content-Length header"},
+            )
+
+    body = await request.body()
+    if len(body) > MAX_REQUEST_BODY_BYTES:
+        return JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content={"detail": "Request body too large"},
+        )
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    request._receive = receive
+    return await call_next(request)
+
+
 password_hash = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
@@ -32,11 +73,64 @@ if not JWT_SECRET_KEY:
     raise RuntimeError("JWT_SECRET_KEY must be configured")
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+MAX_REQUEST_BODY_BYTES = 1_000_000
+LOGIN_MAX_FAILURES = max(1, int(os.getenv("LOGIN_MAX_FAILURES", "5")))
+LOGIN_MAX_FAILURES_PER_IP = max(1, int(os.getenv("LOGIN_MAX_FAILURES_PER_IP", "50")))
+LOGIN_FAILURE_WINDOW_SECONDS = max(
+    1, int(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "900"))
+)
+
+# In-memory throttles protect the prototype from repeated password guessing.
+# For multi-worker or multi-instance deployments, move these counters to Redis.
+_login_limiter_lock = Lock()
+login_account_limiter: defaultdict[str, deque[float]] = defaultdict(deque)
+login_ip_limiter: defaultdict[str, deque[float]] = defaultdict(deque)
 
 
-def create_database_tables() -> None:
-    Base.metadata.create_all(bind=engine)
-    with engine.begin() as connection:
+def _prune_login_failures(events: deque[float], now: float) -> None:
+    while events and now - events[0] >= LOGIN_FAILURE_WINDOW_SECONDS:
+        events.popleft()
+
+
+def get_login_retry_after(email: str, client_ip: str) -> int | None:
+    now = time.monotonic()
+    retry_delays: list[int] = []
+    with _login_limiter_lock:
+        account_events = login_account_limiter[email]
+        ip_events = login_ip_limiter[client_ip]
+        _prune_login_failures(account_events, now)
+        _prune_login_failures(ip_events, now)
+        if len(account_events) >= LOGIN_MAX_FAILURES:
+            retry_delays.append(
+                max(1, ceil(LOGIN_FAILURE_WINDOW_SECONDS - (now - account_events[0])))
+            )
+        if len(ip_events) >= LOGIN_MAX_FAILURES_PER_IP:
+            retry_delays.append(
+                max(1, ceil(LOGIN_FAILURE_WINDOW_SECONDS - (now - ip_events[0])))
+            )
+    return max(retry_delays) if retry_delays else None
+
+
+def record_login_failure(email: str, client_ip: str) -> None:
+    now = time.monotonic()
+    with _login_limiter_lock:
+        account_events = login_account_limiter[email]
+        ip_events = login_ip_limiter[client_ip]
+        _prune_login_failures(account_events, now)
+        _prune_login_failures(ip_events, now)
+        account_events.append(now)
+        ip_events.append(now)
+
+
+def clear_account_login_failures(email: str) -> None:
+    with _login_limiter_lock:
+        login_account_limiter.pop(email, None)
+
+
+def create_database_tables(bind: Engine | None = None) -> None:
+    database_engine = bind or engine
+    Base.metadata.create_all(bind=database_engine)
+    with database_engine.begin() as connection:
         user_columns = {
             column["name"] for column in inspect(connection).get_columns("users")
         }
@@ -50,47 +144,96 @@ def create_database_tables() -> None:
             column["name"]
             for column in inspect(connection).get_columns("notifications")
         }
-        post_id_nullable = next(
-            column["nullable"]
+        if "user_id" in notification_columns and "recipient_id" not in notification_columns:
+            connection.execute(
+                text("ALTER TABLE notifications RENAME COLUMN user_id TO recipient_id")
+            )
+        if "related_post_id" in notification_columns and "post_id" not in notification_columns:
+            connection.execute(
+                text("ALTER TABLE notifications RENAME COLUMN related_post_id TO post_id")
+            )
+
+        notification_columns = {
+            column["name"]
             for column in inspect(connection).get_columns("notifications")
-            if column["name"] == "post_id"
+        }
+        post_id_column = next(
+            (
+                column
+                for column in inspect(connection).get_columns("notifications")
+                if column["name"] == "post_id"
+            ),
+            None,
         )
-        if "type" in notification_columns and not post_id_nullable:
+        notification_type_sql = text(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
+        )
+        notification_sql = connection.execute(notification_type_sql).scalar() or ""
+        needs_notification_rebuild = (
+            post_id_column is not None and not post_id_column["nullable"]
+        ) or "'follow'" not in notification_sql
+
+        if needs_notification_rebuild:
             connection.execute(text("ALTER TABLE notifications RENAME TO notifications_old"))
             connection.execute(
                 text(
                     "CREATE TABLE notifications ("
                     "id INTEGER NOT NULL PRIMARY KEY, "
                     "recipient_id INTEGER NOT NULL, "
-                    "actor_id INTEGER NOT NULL, "
+                    "actor_id INTEGER, "
                     "post_id INTEGER, "
-                    "type VARCHAR(20) NOT NULL, "
-                    "message VARCHAR(255) NOT NULL, "
+                    "type VARCHAR(50) NOT NULL, "
+                    "message TEXT NOT NULL, "
                     "is_read BOOLEAN DEFAULT '0', "
+                    "related_comment_id INTEGER, "
                     "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
                     "CONSTRAINT ck_notification_type CHECK "
                     "(type IN ('comment', 'vote', 'follow')), "
                     "FOREIGN KEY(recipient_id) REFERENCES users (id), "
                     "FOREIGN KEY(actor_id) REFERENCES users (id), "
-                    "FOREIGN KEY(post_id) REFERENCES posts (id)"
+                    "FOREIGN KEY(post_id) REFERENCES posts (id), "
+                    "FOREIGN KEY(related_comment_id) REFERENCES comments (id)"
                     ")"
                 )
             )
+            if "related_comment_id" in notification_columns:
+                connection.execute(
+                    text(
+                        "INSERT INTO notifications "
+                        "(id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, related_comment_id, created_at) "
+                        "SELECT id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, related_comment_id, created_at "
+                        "FROM notifications_old"
+                    )
+                )
+            else:
+                connection.execute(
+                    text(
+                        "INSERT INTO notifications "
+                        "(id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, related_comment_id, created_at) "
+                        "SELECT id, recipient_id, actor_id, post_id, type, message, "
+                        "is_read, NULL, created_at "
+                        "FROM notifications_old"
+                    )
+                )
+            connection.execute(text("DROP TABLE notifications_old"))
+
+        notification_columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("notifications")
+        }
+        if "related_comment_id" not in notification_columns:
             connection.execute(
                 text(
-                    "INSERT INTO notifications "
-                    "(id, recipient_id, actor_id, post_id, type, message, is_read, created_at) "
-                    "SELECT id, recipient_id, actor_id, post_id, type, message, is_read, created_at "
-                    "FROM notifications_old"
+                    "ALTER TABLE notifications ADD COLUMN "
+                    "related_comment_id INTEGER REFERENCES comments(id)"
                 )
             )
-            connection.execute(text("DROP TABLE notifications_old"))
-        notification_type_sql = text(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'"
+        connection.execute(
+            text("UPDATE reports SET status = 'pending' WHERE status = 'open'")
         )
-        notification_sql = connection.execute(notification_type_sql).scalar() or ""
-        if "'follow'" not in notification_sql:
-            raise RuntimeError("Notifications table migration did not add follow support")
         post_columns = {
             column["name"] for column in inspect(connection).get_columns("posts")
         }
@@ -110,14 +253,69 @@ def create_database_tables() -> None:
         if "deleted_at" not in comment_columns:
             connection.execute(text("ALTER TABLE comments ADD COLUMN deleted_at DATETIME"))
 
+        logger = logging.getLogger("circle")
+        index_specs = (
+            (
+                "username",
+                "uq_users_username_lower",
+                "SELECT lower(username) FROM users WHERE username IS NOT NULL "
+                "GROUP BY lower(username) HAVING COUNT(*) > 1 LIMIT 1",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_lower "
+                "ON users(lower(username))",
+            ),
+            (
+                "email",
+                "uq_users_email_lower",
+                "SELECT lower(email) FROM users WHERE email IS NOT NULL "
+                "GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower "
+                "ON users(lower(email))",
+            ),
+            (
+                "name",
+                "uq_communities_name_lower",
+                "SELECT lower(name) FROM communities WHERE name IS NOT NULL "
+                "GROUP BY lower(name) HAVING COUNT(*) > 1 LIMIT 1",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_communities_name_lower "
+                "ON communities(lower(name))",
+            ),
+        )
+        for column_name, index_name, duplicate_sql, create_sql in index_specs:
+            duplicate = connection.execute(text(duplicate_sql)).first()
+            if duplicate is not None:
+                logger.warning(
+                    "%s values differ only by letter case; skipping unique index %s",
+                    column_name,
+                    index_name,
+                )
+                continue
+            connection.execute(text(create_sql))
+
 
 class UserCreate(BaseModel):
     username: str
     email: EmailStr
 
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,50}", value):
+            raise ValueError(
+                "Username must be 3-50 characters using letters, numbers, dots, "
+                "underscores, or hyphens"
+            )
+        return value
+
 
 class RegistrationRequest(UserCreate):
     password: str
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not 8 <= len(value) <= 128:
+            raise ValueError("Password must be between 8 and 128 characters")
+        return value
 
 
 class LoginRequest(BaseModel):
@@ -172,7 +370,7 @@ class CommunityResponse(BaseModel):
 
     id: int
     name: str
-    description: str
+    description: str | None
     creator_id: int
     created_at: datetime
     member_count: int
@@ -263,7 +461,7 @@ class SearchPostResult(BaseModel):
 class SearchCommunityResult(BaseModel):
     id: int
     name: str
-    description: str
+    description: str | None
     creator_username: str
     created_at: datetime
 
@@ -323,7 +521,7 @@ class ReviewReportRequest(BaseModel):
 
 
 def create_access_token(user: models.User) -> str:
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    expires_at = datetime.now(UTC) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {"sub": str(user.id), "email": user.email, "exp": expires_at}
     return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
@@ -349,7 +547,7 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from None
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id.isdigit():
         raise HTTPException(
@@ -420,13 +618,13 @@ def save_user(
     except IntegrityError as error:
         database.rollback()
         constraint = str(error.orig)
-        if "users.username" in constraint:
+        if "users.username" in constraint or "uq_users_username_lower" in constraint:
             detail = "Username already exists"
-        elif "users.email" in constraint:
+        elif "users.email" in constraint or "uq_users_email_lower" in constraint:
             detail = "Email already exists"
         else:
             raise
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from None
     database.refresh(new_user)
     return new_user
 
@@ -445,9 +643,9 @@ def create_notification(
         existing = (
             database.query(models.Notification)
             .filter(
-                models.Notification.recipient_id == recipient_id,
+                models.Notification.user_id == recipient_id,
                 models.Notification.actor_id == actor.id,
-                models.Notification.post_id == post_id,
+                models.Notification.related_post_id == post_id,
                 models.Notification.type == notification_type,
             )
             .first()
@@ -456,9 +654,9 @@ def create_notification(
             return
     database.add(
         models.Notification(
-            recipient_id=recipient_id,
+            user_id=recipient_id,
             actor_id=actor.id,
-            post_id=post_id,
+            related_post_id=post_id,
             type=notification_type,
             message=message,
         )
@@ -881,7 +1079,7 @@ def create_community(
     community: CommunityCreate,
     database: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
-) -> models.Community:
+) -> CommunityResponse:
     new_community = models.Community(
         name=community.name,
         description=community.description,
@@ -892,11 +1090,11 @@ def create_community(
         database.commit()
     except IntegrityError as error:
         database.rollback()
-        if "communities.name" in str(error.orig):
+        if "communities.name" in str(error.orig) or "uq_communities_name_lower" in str(error.orig):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Community name already exists",
-            )
+            ) from None
         raise
     database.refresh(new_community)
     return get_community_response(database, new_community)
@@ -907,8 +1105,8 @@ def get_community_response(
     community: models.Community,
 ) -> CommunityResponse:
     member_count = (
-        database.query(func.count(models.CommunityMember.id))
-        .filter(models.CommunityMember.community_id == community.id)
+        database.query(func.count(models.Membership.id))
+        .filter(models.Membership.community_id == community.id)
         .scalar()
     )
     return CommunityResponse(
@@ -929,7 +1127,7 @@ def list_communities(
 ) -> list[CommunityResponse]:
     communities = (
         database.query(models.Community)
-        .order_by(models.Community.id)
+        .order_by(models.Community.created_at.desc(), models.Community.id.desc())
         .offset(offset)
         .limit(limit)
         .all()
@@ -954,10 +1152,10 @@ def join_community(
             detail="Community not found",
         )
     existing_member = (
-        database.query(models.CommunityMember)
+        database.query(models.Membership)
         .filter(
-            models.CommunityMember.user_id == current_user.id,
-            models.CommunityMember.community_id == community_id,
+            models.Membership.user_id == current_user.id,
+            models.Membership.community_id == community_id,
         )
         .first()
     )
@@ -967,7 +1165,7 @@ def join_community(
             detail="User is already a community member",
         )
 
-    member = models.CommunityMember(
+    member = models.Membership(
         user_id=current_user.id,
         community_id=community.id,
     )
@@ -977,7 +1175,7 @@ def join_community(
     return CommunityMemberResponse(
         id=current_user.id,
         username=current_user.username,
-        joined_at=member.joined_at,
+        joined_at=member.created_at,
     )
 
 
@@ -994,10 +1192,10 @@ def leave_community(
             detail="Community not found",
         )
     member = (
-        database.query(models.CommunityMember)
+        database.query(models.Membership)
         .filter(
-            models.CommunityMember.user_id == current_user.id,
-            models.CommunityMember.community_id == community_id,
+            models.Membership.user_id == current_user.id,
+            models.Membership.community_id == community_id,
         )
         .first()
     )
@@ -1031,11 +1229,11 @@ def list_community_members(
         database.query(
             models.User.id,
             models.User.username,
-            models.CommunityMember.joined_at,
+            models.Membership.created_at,
         )
-        .join(models.User, models.CommunityMember.user_id == models.User.id)
-        .filter(models.CommunityMember.community_id == community_id)
-        .order_by(models.CommunityMember.id)
+        .join(models.User, models.Membership.user_id == models.User.id)
+        .filter(models.Membership.community_id == community_id)
+        .order_by(models.Membership.id)
         .offset(offset)
         .limit(limit)
         .all()
@@ -1118,7 +1316,7 @@ def delete_post(
             detail="Only the post author can delete this post",
         )
     post.is_deleted = True
-    post.deleted_at = datetime.now(timezone.utc)
+    post.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Post deleted"}
 
@@ -1287,7 +1485,7 @@ def delete_comment(
             detail="Only the comment author can delete this comment",
         )
     comment.is_deleted = True
-    comment.deleted_at = datetime.now(timezone.utc)
+    comment.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Comment deleted"}
 
@@ -1392,7 +1590,7 @@ def list_notifications(
     rows = (
         database.query(models.Notification, models.User.username)
         .join(models.User, models.Notification.actor_id == models.User.id)
-        .filter(models.Notification.recipient_id == current_user.id)
+        .filter(models.Notification.user_id == current_user.id)
         .order_by(models.Notification.created_at.desc(), models.Notification.id.desc())
         .offset(offset)
         .limit(limit)
@@ -1402,8 +1600,8 @@ def list_notifications(
         NotificationResponse(
             id=notification.id,
             actor_username=actor_username,
-            post_id=notification.post_id,
-            type=notification.type,
+            post_id=notification.related_post_id,
+            type=cast(Literal["comment", "vote", "follow"], notification.type),
             message=notification.message,
             is_read=notification.is_read,
             created_at=notification.created_at,
@@ -1422,7 +1620,7 @@ def mark_notification_read(
         database.query(models.Notification)
         .filter(
             models.Notification.id == notification_id,
-            models.Notification.recipient_id == current_user.id,
+            models.Notification.user_id == current_user.id,
         )
         .first()
     )
@@ -1437,14 +1635,19 @@ def mark_notification_read(
 
 
 def build_report_response(report: models.Report) -> ReportResponse:
-    target_type = "post" if report.post_id is not None else "comment"
+    target_type: Literal["post", "comment"] = (
+        "post" if report.post_id is not None else "comment"
+    )
     return ReportResponse(
         id=report.id,
         target_type=target_type,
         post_id=report.post_id,
         comment_id=report.comment_id,
         reason=report.reason,
-        status=report.status,
+        status=cast(
+            Literal["pending", "reviewed", "dismissed", "actioned"],
+            report.status,
+        ),
         created_at=report.created_at,
     )
 
@@ -1544,7 +1747,9 @@ def build_admin_report_response(
     report: models.Report,
     reporter_username: str,
 ) -> AdminReportResponse:
-    target_type = "post" if report.post_id is not None else "comment"
+    target_type: Literal["post", "comment"] = (
+        "post" if report.post_id is not None else "comment"
+    )
     return AdminReportResponse(
         id=report.id,
         reporter_username=reporter_username,
@@ -1552,7 +1757,7 @@ def build_admin_report_response(
         post_id=report.post_id,
         comment_id=report.comment_id,
         reason=report.reason,
-        status=report.status,
+        status=cast(Literal["pending", "reviewed", "dismissed", "actioned"], report.status),
         created_at=report.created_at,
     )
 
@@ -1601,8 +1806,13 @@ def review_report(
     report.status = review.status
     database.commit()
     database.refresh(report)
-    reporter_username = database.get(models.User, report.reporter_id).username
-    return build_admin_report_response(report, reporter_username)
+    reporter = database.get(models.User, report.reporter_id)
+    if reporter is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Report author not found",
+        )
+    return build_admin_report_response(report, reporter.username)
 
 
 @app.delete("/api/admin/posts/{post_id}")
@@ -1618,7 +1828,7 @@ def admin_delete_post(
             detail="Post not found",
         )
     post.is_deleted = True
-    post.deleted_at = datetime.now(timezone.utc)
+    post.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Post deleted"}
 
@@ -1636,7 +1846,7 @@ def admin_delete_comment(
             detail="Comment not found",
         )
     comment.is_deleted = True
-    comment.deleted_at = datetime.now(timezone.utc)
+    comment.deleted_at = datetime.now(UTC)
     database.commit()
     return {"detail": "Comment deleted"}
 
@@ -1833,7 +2043,12 @@ def search(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     database: Session = Depends(get_db),
-) -> list[SearchPostResult] | list[SearchCommunityResult] | list[SearchUserResult] | dict[str, list]:
+) -> (
+    list[SearchPostResult]
+    | list[SearchCommunityResult]
+    | list[SearchUserResult]
+    | dict[str, list]
+):
     query = q.strip()
     if not query:
         raise HTTPException(
@@ -1868,17 +2083,35 @@ def register_user(
 @app.post("/api/auth/login", response_model=TokenResponse)
 def login_user(
     credentials: LoginRequest,
+    request: Request,
     database: Session = Depends(get_db),
 ) -> TokenResponse:
-    user = database.query(models.User).filter(models.User.email == str(credentials.email)).first()
+    email = str(credentials.email).strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = get_login_retry_after(email, client_ip)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    user = (
+        database.query(models.User)
+        .filter(models.User.email == email)
+        .first()
+    )
     if user is None or user.password_hash is None or not password_hash.verify(
         credentials.password, user.password_hash
     ):
+        record_login_failure(email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+
+    clear_account_login_failures(email)
     return TokenResponse(
         access_token=create_access_token(user),
-        token_type="bearer",
+        token_type="bearer",  # nosec B106 - OAuth scheme label, not a password
     )

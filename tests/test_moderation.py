@@ -8,7 +8,7 @@ from app.models import Comment, Post
 
 
 def register_and_login(client: TestClient, suffix: str) -> tuple[str, str]:
-    username = f"moderation_user_{suffix}"
+    username = f"moderation_user_{suffix[:8]}"
     email = f"{username}@example.com"
     password = "moderation password"
     registration = client.post(
