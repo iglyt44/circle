@@ -474,13 +474,29 @@ def health_check() -> dict[str, str]:
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def create_user(user: UserCreate, database: Session = Depends(get_db)) -> models.User:
-    return save_user(user, database)
+def create_user(
+    user: RegistrationRequest,
+    database: Session = Depends(get_db),
+) -> models.User:
+    """Backward-compatible registration route that always requires a password."""
+    return save_user(user, database, password_hash.hash(user.password))
 
 
 @app.get("/api/users", response_model=list[UserResponse])
-def list_users(database: Session = Depends(get_db)) -> list[models.User]:
-    return database.query(models.User).order_by(models.User.id).all()
+def list_users(
+    database: Session = Depends(get_db),
+    current_admin: models.User = Depends(get_current_admin),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[models.User]:
+    """Return the user directory to administrators only, with bounded pagination."""
+    return (
+        database.query(models.User)
+        .order_by(models.User.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
 
 
 @app.get("/api/users/blocked", response_model=list[BlockedUserResponse])
