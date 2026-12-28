@@ -226,3 +226,27 @@ button { cursor: pointer; }
 .profile-stats span { color: #9ba2ad; font-size: 9px; }
 .profile-search-link { padding: 0; border: 0; background: transparent; color: #536bd1; font-size: 12px; font-weight: 600; }
 @media (max-width: 640px) { .profile-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .profile-header h1 { font-size: 23px; } }
+
+
+/* Navigation, accessibility, and interaction polish */
+:root { color-scheme: light; }
+button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid #aebcff;
+  outline-offset: 2px;
+}
+.modal-backdrop { overscroll-behavior: contain; }
+.modal-card { overscroll-behavior: contain; }
+.search-popover { scrollbar-width: thin; }
+.search-popover > button:focus-visible, .search-person:focus-within { background: #f3f5ff; }
+.post-comments, .vote-control button, .community-nav, .rail-community { cursor: pointer; }
+.empty-state .button { margin-top: 4px; }
+@media (max-width: 640px) {
+  .search-popover { left: -8px; right: -8px; max-height: min(55vh, 380px); }
+  .modal-backdrop { padding: 12px; align-items: end; }
+  .modal-card { width: 100%; max-height: calc(100dvh - 24px); border-radius: 18px 18px 12px 12px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .content-grid { padding-bottom: max(45px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
