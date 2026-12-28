@@ -106,6 +106,7 @@ export default function App() {
   async function openProfile(userId: number) {
     setProfileLoading(true);
     setNotificationsOpen(false);
+    setProfile(null);
     try {
       const [nextProfile, nextPosts] = await Promise.all([api.profile(userId), api.userPosts(userId)]);
       setProfile(nextProfile);
@@ -124,8 +125,14 @@ export default function App() {
       setAuthMode("login");
       return;
     }
-    setNotificationsOpen((open) => !open);
+    if (notificationsOpen) {
+      setNotificationsOpen(false);
+      return;
+    }
+    setNotificationsOpen(true);
     setProfile(null);
+    setActiveCommunity(null);
+    setTab("home");
     try {
       setNotifications(await api.notifications(token));
     } catch (err) {
@@ -144,19 +151,46 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!query.trim()) {
+    const term = query.trim();
+    if (!term) {
       setSearchData(null);
       return;
     }
+    let active = true;
     const handle = window.setTimeout(async () => {
       try {
-        setSearchData(await api.search(query.trim()));
+        const result = await api.search(term);
+        if (active) setSearchData(result);
       } catch {
-        setSearchData(null);
+        if (active) setSearchData(null);
       }
     }, 280);
-    return () => window.clearTimeout(handle);
+    return () => {
+      active = false;
+      window.clearTimeout(handle);
+    };
   }, [query]);
+
+  // Every overlay can be dismissed consistently with Escape. Lock background
+  // scrolling while a modal is open so the page does not move behind it.
+  useEffect(() => {
+    const modalOpen = Boolean(authMode || postOpen || communityOpen || selectedPost);
+    if (!modalOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (selectedPost) setSelectedPost(null);
+      else if (communityOpen) setCommunityOpen(false);
+      else if (postOpen) setPostOpen(false);
+      else setAuthMode(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [authMode, postOpen, communityOpen, selectedPost]);
 
   const selectedCommunity = communities.find((community) => community.id === activeCommunity);
   const visibleFeed = useMemo(
@@ -169,6 +203,12 @@ export default function App() {
   function signOut() {
     sessionStorage.removeItem("circle_token");
     setToken(null);
+    setProfile(null);
+    setProfilePosts([]);
+    setNotifications([]);
+    setNotificationsOpen(false);
+    setActiveCommunity(null);
+    setTab("home");
     setNotice("You have signed out.");
   }
 
@@ -320,10 +360,10 @@ export default function App() {
           <span>circle<span className="brand-period">.</span></span>
         </a>
 
-        <button className={`nav-link ${tab === "home" ? "active" : ""}`} onClick={() => { setTab("home"); setActiveCommunity(null); }}>
+        <button className={`nav-link ${tab === "home" ? "active" : ""}`} onClick={() => { setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
           <Compass size={18} /> Home
         </button>
-        <button className={`nav-link ${tab === "communities" ? "active" : ""}`} onClick={() => { setTab("communities"); setActiveCommunity(null); }}>
+        <button className={`nav-link ${tab === "communities" ? "active" : ""}`} onClick={() => { setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
           <Users size={18} /> Communities
         </button>
 
@@ -362,9 +402,9 @@ export default function App() {
             {searchData && (
               <div className="search-popover">
                 <div className="search-group-title">Posts</div>
-                {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setActiveCommunity(null); setTab("home"); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
+                {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); setTab("home"); const match = feed.find((post) => post.id === item.id); if (match) void openComments(match); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
                 <div className="search-group-title">Communities</div>
-                {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
+                {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setProfile(null); setNotificationsOpen(false); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); else setActiveCommunity(null); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
                 <div className="search-group-title">People</div>
                 {searchData.users.slice(0, 3).map((item) => <div className="search-person" key={item.id}><span className="avatar mini">{initials(item.username)}</span><button className="profile-search-link" onClick={() => { setQuery(""); void openProfile(item.id); }}>{item.username}</button></div>)}
                 {!searchData.posts.length && !searchData.communities.length && !searchData.users.length && <p className="muted tiny search-empty">No results found.</p>}
@@ -413,7 +453,7 @@ export default function App() {
                 </div>
                 <div className="rail-heading"><strong>Posts by {profile.username}</strong></div>
                 <div className="feed-list">{profilePosts.length ? profilePosts.map((post) => <article className="post-card" key={post.id}><div className="post-meta"><strong>c/{post.community_name}</strong><span>·</span><span>{timeAgo(post.created_at)}</span></div><h2>{post.title}</h2><p className="post-content">{post.content}</p><div className="post-footer"><span>{post.score} points</span><span>{post.comment_count} comments</span></div></article>) : <div className="empty-state"><h3>No posts yet.</h3><p>This member hasn't posted anything.</p></div>}</div>
-                <button className="button button-outline compact" onClick={() => setProfile(null)}>Back to feed</button>
+                <button className="button button-outline compact" onClick={() => { setProfile(null); setProfilePosts([]); }}>Back to feed</button>
               </section>
             ) : tab === "communities" && !activeCommunity ? (
               <div className="community-grid">
