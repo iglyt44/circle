@@ -417,6 +417,24 @@ export default function App() {
           </div>
         </header>
 
+        <nav className="mobile-nav" aria-label="Primary navigation">
+          <button className={tab === "home" && !activeCommunity && !profile && !notificationsOpen ? "active" : ""} onClick={() => { setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+            <Compass size={19} /><span>Home</span>
+          </button>
+          <button className={tab === "communities" && !profile && !notificationsOpen ? "active" : ""} onClick={() => { setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+            <Users size={19} /><span>Explore</span>
+          </button>
+          <button className="mobile-create" onClick={() => token ? setPostOpen(true) : setAuthMode("login")} aria-label="Create post">
+            <Plus size={21} /><span>Post</span>
+          </button>
+          <button className={notificationsOpen ? "active" : ""} onClick={() => void openNotifications()}>
+            <Bell size={19} /><span>Activity</span>
+          </button>
+          <button className={profile ? "active" : ""} onClick={() => { const id = getSignedInUserId(); if (id) void openProfile(id); else setAuthMode("login"); }}>
+            <Users size={19} /><span>Profile</span>
+          </button>
+        </nav>
+
         <div className="content-grid">
           <section className="feed-column">
             <div className="page-heading">
