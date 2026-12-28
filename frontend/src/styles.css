@@ -250,3 +250,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Compact bottom navigation keeps every primary destination reachable on phones. */
+.mobile-nav { display: none; }
+@media (max-width: 640px) {
+  .mobile-nav {
+    position: fixed; z-index: 12; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center; gap: 2px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
+    border-top: 1px solid #e9ebf1; background: rgba(255,255,255,.96);
+    backdrop-filter: blur(16px);
+  }
+  .mobile-nav button {
+    min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; padding: 5px 2px; border: 0; border-radius: 9px; background: transparent;
+    color: #9299a5; font-size: 9px; font-weight: 650;
+  }
+  .mobile-nav button.active { color: #536bd1; background: #f1f3ff; }
+  .mobile-nav button.mobile-create { color: #fff; background: #252b37; }
+  .mobile-nav button.mobile-create.active { background: #3b4b87; }
+  .content-grid { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+}
