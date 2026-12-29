@@ -455,12 +455,12 @@ export default function App() {
           <div className="mobile-brand"><Circle size={22} /> circle<span className="brand-period">.</span></div>
           <div className="search-wrap">
             <Search size={18} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search posts, people, communities..." />
+            <input aria-label="Search posts, people and communities" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search posts, people, communities..." />
             {query && <button className="icon-button small" onClick={() => setQuery("")} aria-label="Clear search"><X size={15} /></button>}
             {searchData && (
               <div className="search-popover">
                 <div className="search-group-title">Posts</div>
-                {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); setTab("home"); const match = feed.find((post) => post.id === item.id); if (match) void openComments(match); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
+                {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); profileRequest.current += 1; setProfileLoading(false); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); setTab("home"); const match = feed.find((post) => post.id === item.id); if (match) void openComments(match); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
                 <div className="search-group-title">Communities</div>
                 {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); else setActiveCommunity(null); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
                 <div className="search-group-title">People</div>
@@ -583,9 +583,9 @@ export default function App() {
             </section>
 
             <section className="rail-section">
-              <div className="rail-heading"><strong>Popular communities</strong><button onClick={() => setTab("communities")}>See all</button></div>
+              <div className="rail-heading"><strong>Popular communities</strong><button onClick={() => { profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); setActiveCommunity(null); setTab("communities"); }}>See all</button></div>
               {communities.slice(0, 5).map((community, index) => (
-                <button className="rail-community" key={community.id} onClick={() => { setActiveCommunity(community.id); setTab("home"); }}>
+                <button className="rail-community" key={community.id} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); setActiveCommunity(community.id); setTab("home"); }}>
                   <span className={`rail-community-icon cover-${index % 4}`}><Hash size={15} /></span>
                   <span className="rail-community-text"><strong>c/{community.name}</strong><small>{community.member_count} members</small></span>
                   <span className="rail-chevron">›</span>
@@ -605,11 +605,11 @@ export default function App() {
 
       {authMode && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthMode(null); }}>
-          <section className="modal-card auth-modal">
+          <section className="modal-card auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title">
             <button className="modal-close" onClick={() => setAuthMode(null)} aria-label="Close"><X size={18} /></button>
             <div className="modal-mark"><Circle size={27} /></div>
             <div className="eyebrow">{authMode === "login" ? "WELCOME BACK" : "GET STARTED"}</div>
-            <h2>{authMode === "login" ? "Good to see you." : "Find your people."}</h2>
+            <h2 id="auth-dialog-title">{authMode === "login" ? "Good to see you." : "Find your people."}</h2>
             <p className="modal-subtitle">{authMode === "login" ? "Sign in and pick up where you left off." : "Create an account and find your corner."}</p>
             <form onSubmit={handleAuth} className="form-stack">
               {error && <p className="form-error" role="alert">{error}</p>}
@@ -625,10 +625,10 @@ export default function App() {
 
       {postOpen && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPostOpen(false); }}>
-          <section className="modal-card">
+          <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-post-title">
             <button className="modal-close" onClick={() => setPostOpen(false)} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">START A CONVERSATION</div>
-            <h2>Create a post</h2>
+            <h2 id="create-post-title">Create a post</h2>
             <p className="modal-subtitle">Share something worth talking about.</p>
             <form className="form-stack" onSubmit={handleCreatePost}>
               {error && <p className="form-error" role="alert">{error}</p>}
@@ -643,10 +643,10 @@ export default function App() {
 
       {selectedPost && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { commentsRequest.current += 1; setSelectedPost(null); setCommentsLoading(false); } }}>
-          <section className="modal-card comments-modal">
+          <section className="modal-card comments-modal" role="dialog" aria-modal="true" aria-labelledby="discussion-dialog-title">
             <button className="modal-close" onClick={() => { commentsRequest.current += 1; setSelectedPost(null); setCommentsLoading(false); }} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">DISCUSSION · c/{selectedPost.community_name}</div>
-            <h2>{selectedPost.title}</h2>
+            <h2 id="discussion-dialog-title">{selectedPost.title}</h2>
             <p className="modal-subtitle">{selectedPost.content}</p>
             <div className="comments-list">
               {commentsLoading ? <p className="muted tiny">Loading comments...</p> :
@@ -667,10 +667,10 @@ export default function App() {
 
       {communityOpen && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommunityOpen(false); }}>
-          <section className="modal-card">
+          <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-community-title">
             <button className="modal-close" onClick={() => setCommunityOpen(false)} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">MAKE A SPACE</div>
-            <h2>Create a community</h2>
+            <h2 id="create-community-title">Create a community</h2>
             <p className="modal-subtitle">Give people a place to gather around a shared interest.</p>
             <form className="form-stack" onSubmit={handleCreateCommunity}>
               {error && <p className="form-error" role="alert">{error}</p>}
