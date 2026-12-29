@@ -226,3 +226,95 @@ button { cursor: pointer; }
 .profile-stats span { color: #9ba2ad; font-size: 9px; }
 .profile-search-link { padding: 0; border: 0; background: transparent; color: #536bd1; font-size: 12px; font-weight: 600; }
 @media (max-width: 640px) { .profile-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } .profile-header h1 { font-size: 23px; } }
+
+
+/* Navigation, accessibility, and interaction polish */
+:root { color-scheme: light; }
+button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid #aebcff;
+  outline-offset: 2px;
+}
+.modal-backdrop { overscroll-behavior: contain; }
+.modal-card { overscroll-behavior: contain; }
+.search-popover { scrollbar-width: thin; }
+.search-popover > button:focus-visible, .search-person:focus-within { background: #f3f5ff; }
+.post-comments, .vote-control button, .community-nav, .rail-community { cursor: pointer; }
+.empty-state .button { margin-top: 4px; }
+@media (max-width: 640px) {
+  .search-popover { left: -8px; right: -8px; max-height: min(55vh, 380px); }
+  .modal-backdrop { padding: 12px; align-items: end; }
+  .modal-card { width: 100%; max-height: calc(100dvh - 24px); border-radius: 18px 18px 12px 12px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .content-grid { padding-bottom: max(45px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+
+/* Compact bottom navigation keeps every primary destination reachable on phones. */
+.mobile-nav { display: none; }
+@media (max-width: 640px) {
+  .mobile-nav {
+    position: fixed; z-index: 12; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center; gap: 2px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
+    border-top: 1px solid #e9ebf1; background: rgba(255,255,255,.96);
+    backdrop-filter: blur(16px);
+  }
+  .mobile-nav button {
+    min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; padding: 5px 2px; border: 0; border-radius: 9px; background: transparent;
+    color: #9299a5; font-size: 9px; font-weight: 650;
+  }
+  .mobile-nav button.active { color: #536bd1; background: #f1f3ff; }
+  .mobile-nav button.mobile-create { color: #fff; background: #252b37; }
+  .mobile-nav button.mobile-create.active { background: #3b4b87; }
+  .content-grid { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+}
+
+/* Clear feedback for actions that are pending or already completed. */
+button:disabled, .button:disabled {
+  cursor: not-allowed;
+  opacity: .58;
+  transform: none;
+}
+.community-card button:disabled {
+  color: #647a6d;
+  border-color: #dce9e0;
+  background: #f1f7f3;
+}
+
+/* Consistent, restrained interaction feedback across desktop and touch. */
+button:not(:disabled) {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+button:disabled { pointer-events: none; }
+.error-actions { display: inline-flex; align-items: center; gap: 10px; }
+.text-action { padding: 3px 5px; border: 0; background: transparent; color: inherit; font-size: 11px; font-weight: 700; }
+.text-action:hover { text-decoration: underline; }
+.vote-control button:disabled { opacity: .4; }
+.notification-item .icon-button:disabled { opacity: .45; }
+@media (hover: hover) and (pointer: fine) {
+  .community-card:hover { border-color: #dce2f6; }
+  .rail-community:hover .rail-community-text strong { color: var(--blue); }
+  .post-comments:hover, .profile-search-link:hover { text-decoration: underline; }
+}
+@media (max-width: 640px) {
+  .topbar { gap: 8px; }
+  .mobile-brand { font-size: 15px; }
+  .search-wrap { min-width: 0; }
+  .notification-item { align-items: flex-start; padding: 12px; }
+  .notification-copy strong { line-height: 1.45; }
+  .error-banner { align-items: flex-start; gap: 10px; }
+}
+.form-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #f2d4d1;
+  border-radius: 8px;
+  background: #fff3f1;
+  color: #a94f49;
+  font-size: 11px;
+  line-height: 1.5;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -57,9 +57,19 @@ export default function App() {
   const [profilePosts, setProfilePosts] = useState<UserPost[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [joiningCommunities, setJoiningCommunities] = useState<number[]>([]);
+  const [joinedCommunities, setJoinedCommunities] = useState<number[]>([]);
+  const [votingPosts, setVotingPosts] = useState<number[]>([]);
+  const [readingNotifications, setReadingNotifications] = useState<number[]>([]);
+  const profileRequest = useRef(0);
+  const commentsRequest = useRef(0);
+  const notificationsRequest = useRef(0);
+  const refreshRequest = useRef(0);
 
   async function refresh() {
+    const requestId = ++refreshRequest.current;
     setLoading(true);
     setError("");
     try {
@@ -67,12 +77,13 @@ export default function App() {
         api.feed(token),
         api.communities(token)
       ]);
+      if (requestId !== refreshRequest.current) return;
       setFeed(nextFeed);
       setCommunities(nextCommunities);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load Circle.");
+      if (requestId === refreshRequest.current) setError(err instanceof Error ? err.message : "Could not load Circle.");
     } finally {
-      setLoading(false);
+      if (requestId === refreshRequest.current) setLoading(false);
     }
   }
 
@@ -85,7 +96,16 @@ export default function App() {
       setNotifications([]);
       return;
     }
-    api.notifications(token).then(setNotifications).catch(() => setNotifications([]));
+    const requestId = ++notificationsRequest.current;
+    setNotificationsLoading(true);
+    api.notifications(token).then((items) => {
+      if (requestId === notificationsRequest.current) setNotifications(items);
+    }).catch(() => {
+      if (requestId === notificationsRequest.current) setNotifications([]);
+    }).finally(() => {
+      if (requestId === notificationsRequest.current) setNotificationsLoading(false);
+    });
+    return () => { notificationsRequest.current += 1; };
   }, [token]);
 
   function getSignedInUserId() {
@@ -104,18 +124,22 @@ export default function App() {
   }
 
   async function openProfile(userId: number) {
+    const requestId = ++profileRequest.current;
     setProfileLoading(true);
     setNotificationsOpen(false);
+    setProfile(null);
+    setProfilePosts([]);
     try {
       const [nextProfile, nextPosts] = await Promise.all([api.profile(userId), api.userPosts(userId)]);
+      if (requestId !== profileRequest.current) return;
       setProfile(nextProfile);
       setProfilePosts(nextPosts);
       setTab("home");
       setActiveCommunity(null);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load profile.");
+      if (requestId === profileRequest.current) setNotice(err instanceof Error ? err.message : "Could not load profile.");
     } finally {
-      setProfileLoading(false);
+      if (requestId === profileRequest.current) setProfileLoading(false);
     }
   }
 
@@ -124,39 +148,85 @@ export default function App() {
       setAuthMode("login");
       return;
     }
-    setNotificationsOpen((open) => !open);
+    if (notificationsOpen) {
+      setNotificationsOpen(false);
+      return;
+    }
+    const requestId = ++notificationsRequest.current;
+    setNotificationsLoading(true);
+    profileRequest.current += 1;
+    setProfileLoading(false);
+    setNotificationsOpen(true);
     setProfile(null);
+    setProfileLoading(false);
+    setActiveCommunity(null);
+    setTab("home");
     try {
-      setNotifications(await api.notifications(token));
+      const nextNotifications = await api.notifications(token);
+      if (requestId === notificationsRequest.current) setNotifications(nextNotifications);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load notifications.");
+      if (requestId === notificationsRequest.current) setNotice(err instanceof Error ? err.message : "Could not load notifications.");
+    } finally {
+      if (requestId === notificationsRequest.current) setNotificationsLoading(false);
     }
   }
 
   async function readNotification(item: NotificationItem) {
     if (!token) return;
+    if (readingNotifications.includes(item.id) || item.is_read) return;
+    setReadingNotifications((current) => [...current, item.id]);
     try {
       await api.markNotificationRead(token, item.id);
       setNotifications((current) => current.map((entry) => entry.id === item.id ? { ...entry, is_read: true } : entry));
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not update notification.");
+    } finally {
+      setReadingNotifications((current) => current.filter((id) => id !== item.id));
     }
   }
 
   useEffect(() => {
-    if (!query.trim()) {
+    const term = query.trim();
+    if (!term) {
       setSearchData(null);
       return;
     }
+    setSearchData(null);
+    let active = true;
     const handle = window.setTimeout(async () => {
       try {
-        setSearchData(await api.search(query.trim()));
+        const result = await api.search(term);
+        if (active) setSearchData(result);
       } catch {
-        setSearchData(null);
+        if (active) setSearchData(null);
       }
     }, 280);
-    return () => window.clearTimeout(handle);
+    return () => {
+      active = false;
+      window.clearTimeout(handle);
+    };
   }, [query]);
+
+  // Every overlay can be dismissed consistently with Escape. Lock background
+  // scrolling while a modal is open so the page does not move behind it.
+  useEffect(() => {
+    const modalOpen = Boolean(authMode || postOpen || communityOpen || selectedPost);
+    if (!modalOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (selectedPost) setSelectedPost(null);
+      else if (communityOpen) setCommunityOpen(false);
+      else if (postOpen) setPostOpen(false);
+      else setAuthMode(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [authMode, postOpen, communityOpen, selectedPost]);
 
   const selectedCommunity = communities.find((community) => community.id === activeCommunity);
   const visibleFeed = useMemo(
@@ -169,6 +239,20 @@ export default function App() {
   function signOut() {
     sessionStorage.removeItem("circle_token");
     setToken(null);
+    profileRequest.current += 1;
+    commentsRequest.current += 1;
+    notificationsRequest.current += 1;
+    setProfileLoading(false);
+    setProfile(null);
+    setProfilePosts([]);
+    setNotifications([]);
+    setNotificationsLoading(false);
+    setJoinedCommunities([]);
+    setVotingPosts([]);
+    setReadingNotifications([]);
+    setNotificationsOpen(false);
+    setActiveCommunity(null);
+    setTab("home");
     setNotice("You have signed out.");
   }
 
@@ -252,25 +336,35 @@ export default function App() {
       setAuthMode("login");
       return;
     }
+    if (joiningCommunities.includes(communityId)) return;
+    setJoiningCommunities((current) => [...current, communityId]);
     try {
       await api.joinCommunity(token, communityId);
+      setJoinedCommunities((current) => current.includes(communityId) ? current : [...current, communityId]);
       setNotice("You joined the community.");
       await refresh();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not join community.");
+    } finally {
+      setJoiningCommunities((current) => current.filter((id) => id !== communityId));
     }
   }
 
   async function openComments(post: FeedItem) {
+    const requestId = ++commentsRequest.current;
     setSelectedPost(post);
+    setComments([]);
     setCommentsLoading(true);
     try {
-      setComments(await api.comments(post.id, token));
+      const nextComments = await api.comments(post.id, token);
+      if (requestId === commentsRequest.current) setComments(nextComments);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load comments.");
-      setComments([]);
+      if (requestId === commentsRequest.current) {
+        setNotice(err instanceof Error ? err.message : "Could not load comments.");
+        setComments([]);
+      }
     } finally {
-      setCommentsLoading(false);
+      if (requestId === commentsRequest.current) setCommentsLoading(false);
     }
   }
 
@@ -303,12 +397,16 @@ export default function App() {
       setAuthMode("login");
       return;
     }
+    if (votingPosts.includes(postId)) return;
+    setVotingPosts((current) => [...current, postId]);
     try {
       await api.vote(token, postId, value);
       const nextFeed = await api.feed(token);
       setFeed(nextFeed);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not register your vote.");
+    } finally {
+      setVotingPosts((current) => current.filter((id) => id !== postId));
     }
   }
 
@@ -320,17 +418,17 @@ export default function App() {
           <span>circle<span className="brand-period">.</span></span>
         </a>
 
-        <button className={`nav-link ${tab === "home" ? "active" : ""}`} onClick={() => { setTab("home"); setActiveCommunity(null); }}>
+        <button className={`nav-link ${tab === "home" ? "active" : ""}`} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
           <Compass size={18} /> Home
         </button>
-        <button className={`nav-link ${tab === "communities" ? "active" : ""}`} onClick={() => { setTab("communities"); setActiveCommunity(null); }}>
+        <button className={`nav-link ${tab === "communities" ? "active" : ""}`} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
           <Users size={18} /> Communities
         </button>
 
         <div className="sidebar-section">
           <div className="section-heading"><span>Your circles</span><button className="icon-button small" onClick={() => setCommunityOpen(true)} aria-label="Create community"><Plus size={16} /></button></div>
           {communities.slice(0, 7).map((community) => (
-            <button key={community.id} className={`community-nav ${activeCommunity === community.id ? "selected" : ""}`} onClick={() => { setActiveCommunity(community.id); setTab("home"); }}>
+            <button key={community.id} className={`community-nav ${activeCommunity === community.id ? "selected" : ""}`} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setProfile(null); setActiveCommunity(community.id); setTab("home"); }}>
               <span className="community-glyph"><Hash size={14} /></span>
               <span className="community-nav-name">{community.name}</span>
             </button>
@@ -357,14 +455,14 @@ export default function App() {
           <div className="mobile-brand"><Circle size={22} /> circle<span className="brand-period">.</span></div>
           <div className="search-wrap">
             <Search size={18} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search posts, people, communities..." />
+            <input aria-label="Search posts, people and communities" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search posts, people, communities..." />
             {query && <button className="icon-button small" onClick={() => setQuery("")} aria-label="Clear search"><X size={15} /></button>}
             {searchData && (
               <div className="search-popover">
                 <div className="search-group-title">Posts</div>
-                {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setActiveCommunity(null); setTab("home"); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
+                {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); profileRequest.current += 1; setProfileLoading(false); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); setTab("home"); const match = feed.find((post) => post.id === item.id); if (match) void openComments(match); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
                 <div className="search-group-title">Communities</div>
-                {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
+                {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); else setActiveCommunity(null); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
                 <div className="search-group-title">People</div>
                 {searchData.users.slice(0, 3).map((item) => <div className="search-person" key={item.id}><span className="avatar mini">{initials(item.username)}</span><button className="profile-search-link" onClick={() => { setQuery(""); void openProfile(item.id); }}>{item.username}</button></div>)}
                 {!searchData.posts.length && !searchData.communities.length && !searchData.users.length && <p className="muted tiny search-empty">No results found.</p>}
@@ -376,6 +474,24 @@ export default function App() {
             {token ? <button className="avatar user-avatar" title="View profile" aria-label="View your profile" onClick={() => { const id = getSignedInUserId(); if (id) void openProfile(id); }}>{initials(profile?.username ?? "You")}</button> : <button className="button button-dark compact" onClick={() => setAuthMode("login")}>Sign in</button>}
           </div>
         </header>
+
+        <nav className="mobile-nav" aria-label="Primary navigation">
+          <button className={tab === "home" && !activeCommunity && !profile && !notificationsOpen ? "active" : ""} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+            <Compass size={19} /><span>Home</span>
+          </button>
+          <button className={tab === "communities" && !profile && !notificationsOpen ? "active" : ""} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+            <Users size={19} /><span>Explore</span>
+          </button>
+          <button className="mobile-create" onClick={() => token ? setPostOpen(true) : setAuthMode("login")} aria-label="Create post">
+            <Plus size={21} /><span>Post</span>
+          </button>
+          <button className={notificationsOpen ? "active" : ""} onClick={() => void openNotifications()}>
+            <Bell size={19} /><span>Activity</span>
+          </button>
+          <button className={profile ? "active" : ""} onClick={() => { const id = getSignedInUserId(); if (id) void openProfile(id); else setAuthMode("login"); }}>
+            <Users size={19} /><span>Profile</span>
+          </button>
+        </nav>
 
         <div className="content-grid">
           <section className="feed-column">
@@ -389,16 +505,16 @@ export default function App() {
             </div>
 
             {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss"><X size={14} /></button></div>}
-            {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={14} /></button></div>}
+            {error && <div className="error-banner"><span>{error}</span><div className="error-actions"><button className="text-action" onClick={() => void refresh()}>Retry</button><button onClick={() => setError("")} aria-label="Dismiss"><X size={14} /></button></div></div>}
 
             {notificationsOpen ? (
               <section className="feature-panel">
                 <div className="page-heading"><div><div className="eyebrow">YOUR ACTIVITY</div><h1>Notifications</h1><p>Updates from people and conversations around Circle.</p></div></div>
-                {notifications.length ? <div className="notification-list">{notifications.map((item) => (
+                {notificationsLoading ? <div className="loading-card"><span className="spinner" /> Loading notifications...</div> : notifications.length ? <div className="notification-list">{notifications.map((item) => (
                   <article className={`notification-item ${item.is_read ? "" : "unread"}`} key={item.id}>
                     <div className="notification-symbol"><Bell size={16} /></div>
                     <div className="notification-copy"><strong>{item.message}</strong><small>{timeAgo(item.created_at)} · {item.type}</small></div>
-                    {!item.is_read && <button className="icon-button" title="Mark as read" onClick={() => void readNotification(item)}><CheckCheck size={17} /></button>}
+                    {!item.is_read && <button className="icon-button" title="Mark as read" disabled={readingNotifications.includes(item.id)} onClick={() => void readNotification(item)}><CheckCheck size={17} /></button>}
                   </article>
                 ))}</div> : <div className="empty-state"><h3>You're all caught up.</h3><p>New activity will show up here.</p></div>}
               </section>
@@ -413,7 +529,7 @@ export default function App() {
                 </div>
                 <div className="rail-heading"><strong>Posts by {profile.username}</strong></div>
                 <div className="feed-list">{profilePosts.length ? profilePosts.map((post) => <article className="post-card" key={post.id}><div className="post-meta"><strong>c/{post.community_name}</strong><span>·</span><span>{timeAgo(post.created_at)}</span></div><h2>{post.title}</h2><p className="post-content">{post.content}</p><div className="post-footer"><span>{post.score} points</span><span>{post.comment_count} comments</span></div></article>) : <div className="empty-state"><h3>No posts yet.</h3><p>This member hasn't posted anything.</p></div>}</div>
-                <button className="button button-outline compact" onClick={() => setProfile(null)}>Back to feed</button>
+                <button className="button button-outline compact" onClick={() => { setProfile(null); setProfilePosts([]); }}>Back to feed</button>
               </section>
             ) : tab === "communities" && !activeCommunity ? (
               <div className="community-grid">
@@ -423,7 +539,7 @@ export default function App() {
                     <div className="community-card-body">
                       <div className="community-card-title">c/{community.name}</div>
                       <p>{community.description}</p>
-                      <div className="community-card-footer"><span>{community.member_count} members</span><button className="button button-outline compact" onClick={() => void handleJoin(community.id)}>Join</button></div>
+                      <div className="community-card-footer"><span>{community.member_count} members</span><button className="button button-outline compact" disabled={joiningCommunities.includes(community.id) || joinedCommunities.includes(community.id)} onClick={() => void handleJoin(community.id)}>{joiningCommunities.includes(community.id) ? "Joining..." : joinedCommunities.includes(community.id) ? "Joined" : "Join"}</button></div>
                     </div>
                   </article>
                 ))}
@@ -444,9 +560,9 @@ export default function App() {
                       <p className="post-content">{post.content}</p>
                       <div className="post-footer">
                         <div className="vote-control">
-                          <button onClick={() => void handleVote(post.id, 1)} aria-label="Upvote"><ArrowUp size={17} /></button>
+                          <button disabled={votingPosts.includes(post.id)} onClick={() => void handleVote(post.id, 1)} aria-label="Upvote"><ArrowUp size={17} /></button>
                           <strong>{post.score}</strong>
-                          <button onClick={() => void handleVote(post.id, -1)} aria-label="Downvote"><ArrowDown size={17} /></button>
+                          <button disabled={votingPosts.includes(post.id)} onClick={() => void handleVote(post.id, -1)} aria-label="Downvote"><ArrowDown size={17} /></button>
                         </div>
                         <span className="post-author"><span className="avatar mini">{initials(post.author_username)}</span> {post.author_username}</span>
                         <button className="post-comments" onClick={() => void openComments(post)}><MessageCircle size={16} /> {post.comment_count} comments</button>
@@ -467,9 +583,9 @@ export default function App() {
             </section>
 
             <section className="rail-section">
-              <div className="rail-heading"><strong>Popular communities</strong><button onClick={() => setTab("communities")}>See all</button></div>
+              <div className="rail-heading"><strong>Popular communities</strong><button onClick={() => { profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); setActiveCommunity(null); setTab("communities"); }}>See all</button></div>
               {communities.slice(0, 5).map((community, index) => (
-                <button className="rail-community" key={community.id} onClick={() => { setActiveCommunity(community.id); setTab("home"); }}>
+                <button className="rail-community" key={community.id} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); setActiveCommunity(community.id); setTab("home"); }}>
                   <span className={`rail-community-icon cover-${index % 4}`}><Hash size={15} /></span>
                   <span className="rail-community-text"><strong>c/{community.name}</strong><small>{community.member_count} members</small></span>
                   <span className="rail-chevron">›</span>
@@ -489,13 +605,14 @@ export default function App() {
 
       {authMode && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthMode(null); }}>
-          <section className="modal-card auth-modal">
+          <section className="modal-card auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title">
             <button className="modal-close" onClick={() => setAuthMode(null)} aria-label="Close"><X size={18} /></button>
             <div className="modal-mark"><Circle size={27} /></div>
             <div className="eyebrow">{authMode === "login" ? "WELCOME BACK" : "GET STARTED"}</div>
-            <h2>{authMode === "login" ? "Good to see you." : "Find your people."}</h2>
+            <h2 id="auth-dialog-title">{authMode === "login" ? "Good to see you." : "Find your people."}</h2>
             <p className="modal-subtitle">{authMode === "login" ? "Sign in and pick up where you left off." : "Create an account and find your corner."}</p>
             <form onSubmit={handleAuth} className="form-stack">
+              {error && <p className="form-error" role="alert">{error}</p>}
               {authMode === "register" && <label>Username<input name="username" minLength={3} maxLength={50} required placeholder="your_username" /></label>}
               <label>Email<input name="email" type="email" required placeholder="you@example.com" /></label>
               <label>Password<input name="password" type="password" minLength={8} required placeholder="At least 8 characters" /></label>
@@ -508,12 +625,13 @@ export default function App() {
 
       {postOpen && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPostOpen(false); }}>
-          <section className="modal-card">
+          <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-post-title">
             <button className="modal-close" onClick={() => setPostOpen(false)} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">START A CONVERSATION</div>
-            <h2>Create a post</h2>
+            <h2 id="create-post-title">Create a post</h2>
             <p className="modal-subtitle">Share something worth talking about.</p>
             <form className="form-stack" onSubmit={handleCreatePost}>
+              {error && <p className="form-error" role="alert">{error}</p>}
               <label>Community<select name="community_id" required defaultValue={activeCommunity ?? communities[0]?.id ?? ""}>{communities.map((community) => <option key={community.id} value={community.id}>c/{community.name}</option>)}</select></label>
               <label>Title<input name="title" maxLength={200} required placeholder="Give your post a clear title" /></label>
               <label>What's on your mind?<textarea name="content" rows={5} required placeholder="Write something..." /></label>
@@ -524,11 +642,11 @@ export default function App() {
       )}
 
       {selectedPost && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedPost(null); }}>
-          <section className="modal-card comments-modal">
-            <button className="modal-close" onClick={() => setSelectedPost(null)} aria-label="Close"><X size={18} /></button>
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { commentsRequest.current += 1; setSelectedPost(null); setCommentsLoading(false); } }}>
+          <section className="modal-card comments-modal" role="dialog" aria-modal="true" aria-labelledby="discussion-dialog-title">
+            <button className="modal-close" onClick={() => { commentsRequest.current += 1; setSelectedPost(null); setCommentsLoading(false); }} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">DISCUSSION · c/{selectedPost.community_name}</div>
-            <h2>{selectedPost.title}</h2>
+            <h2 id="discussion-dialog-title">{selectedPost.title}</h2>
             <p className="modal-subtitle">{selectedPost.content}</p>
             <div className="comments-list">
               {commentsLoading ? <p className="muted tiny">Loading comments...</p> :
@@ -549,12 +667,13 @@ export default function App() {
 
       {communityOpen && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommunityOpen(false); }}>
-          <section className="modal-card">
+          <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-community-title">
             <button className="modal-close" onClick={() => setCommunityOpen(false)} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">MAKE A SPACE</div>
-            <h2>Create a community</h2>
+            <h2 id="create-community-title">Create a community</h2>
             <p className="modal-subtitle">Give people a place to gather around a shared interest.</p>
             <form className="form-stack" onSubmit={handleCreateCommunity}>
+              {error && <p className="form-error" role="alert">{error}</p>}
               <label>Community name<input name="name" maxLength={100} required placeholder="e.g. filmphotography" /></label>
               <label>Description<textarea name="description" rows={3} required placeholder="What is this community about?" /></label>
               <button className="button button-dark full" disabled={busy}>{busy ? "Creating..." : "Create community"}<Plus size={16} /></button>

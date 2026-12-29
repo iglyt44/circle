@@ -78,7 +78,10 @@ async function request<T>(
   init: RequestInit = {}
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  headers.set("Accept", "application/json");
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(`${apiBase}${path}`, { ...init, headers });
   if (!response.ok) {
@@ -87,11 +90,12 @@ async function request<T>(
       const body = await response.json();
       detail = body.detail ?? body;
     } catch {
-      /* ignore */
+      /* Keep the HTTP status text when the response is not JSON. */
     }
     throw new Error(describeError(detail, response.status));
   }
   if (response.status === 204) return undefined as T;
+  if (response.headers.get("content-length") === "0") return undefined as T;
   return response.json();
 }
 
