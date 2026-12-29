@@ -246,6 +246,10 @@ export default function App() {
     setProfile(null);
     setProfilePosts([]);
     setNotifications([]);
+    setNotificationsLoading(false);
+    setJoinedCommunities([]);
+    setVotingPosts([]);
+    setReadingNotifications([]);
     setNotificationsOpen(false);
     setActiveCommunity(null);
     setTab("home");
@@ -608,6 +612,7 @@ export default function App() {
             <h2>{authMode === "login" ? "Good to see you." : "Find your people."}</h2>
             <p className="modal-subtitle">{authMode === "login" ? "Sign in and pick up where you left off." : "Create an account and find your corner."}</p>
             <form onSubmit={handleAuth} className="form-stack">
+              {error && <p className="form-error" role="alert">{error}</p>}
               {authMode === "register" && <label>Username<input name="username" minLength={3} maxLength={50} required placeholder="your_username" /></label>}
               <label>Email<input name="email" type="email" required placeholder="you@example.com" /></label>
               <label>Password<input name="password" type="password" minLength={8} required placeholder="At least 8 characters" /></label>
@@ -626,6 +631,7 @@ export default function App() {
             <h2>Create a post</h2>
             <p className="modal-subtitle">Share something worth talking about.</p>
             <form className="form-stack" onSubmit={handleCreatePost}>
+              {error && <p className="form-error" role="alert">{error}</p>}
               <label>Community<select name="community_id" required defaultValue={activeCommunity ?? communities[0]?.id ?? ""}>{communities.map((community) => <option key={community.id} value={community.id}>c/{community.name}</option>)}</select></label>
               <label>Title<input name="title" maxLength={200} required placeholder="Give your post a clear title" /></label>
               <label>What's on your mind?<textarea name="content" rows={5} required placeholder="Write something..." /></label>
@@ -667,6 +673,7 @@ export default function App() {
             <h2>Create a community</h2>
             <p className="modal-subtitle">Give people a place to gather around a shared interest.</p>
             <form className="form-stack" onSubmit={handleCreateCommunity}>
+              {error && <p className="form-error" role="alert">{error}</p>}
               <label>Community name<input name="name" maxLength={100} required placeholder="e.g. filmphotography" /></label>
               <label>Description<textarea name="description" rows={3} required placeholder="What is this community about?" /></label>
               <button className="button button-dark full" disabled={busy}>{busy ? "Creating..." : "Create community"}<Plus size={16} /></button>
