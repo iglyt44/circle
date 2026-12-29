@@ -272,3 +272,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .mobile-nav button.mobile-create.active { background: #3b4b87; }
   .content-grid { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 }
+
+/* Clear feedback for actions that are pending or already completed. */
+button:disabled, .button:disabled {
+  cursor: not-allowed;
+  opacity: .58;
+  transform: none;
+}
+.community-card button:disabled {
+  color: #647a6d;
+  border-color: #dce9e0;
+  background: #f1f7f3;
+}
