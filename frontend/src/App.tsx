@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -58,6 +58,10 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [joiningCommunities, setJoiningCommunities] = useState<number[]>([]);
+  const profileRequest = useRef(0);
+  const commentsRequest = useRef(0);
+  const notificationsRequest = useRef(0);
 
   async function refresh() {
     setLoading(true);
@@ -104,19 +108,22 @@ export default function App() {
   }
 
   async function openProfile(userId: number) {
+    const requestId = ++profileRequest.current;
     setProfileLoading(true);
     setNotificationsOpen(false);
     setProfile(null);
+    setProfilePosts([]);
     try {
       const [nextProfile, nextPosts] = await Promise.all([api.profile(userId), api.userPosts(userId)]);
+      if (requestId !== profileRequest.current) return;
       setProfile(nextProfile);
       setProfilePosts(nextPosts);
       setTab("home");
       setActiveCommunity(null);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load profile.");
+      if (requestId === profileRequest.current) setNotice(err instanceof Error ? err.message : "Could not load profile.");
     } finally {
-      setProfileLoading(false);
+      if (requestId === profileRequest.current) setProfileLoading(false);
     }
   }
 
@@ -129,14 +136,17 @@ export default function App() {
       setNotificationsOpen(false);
       return;
     }
+    const requestId = ++notificationsRequest.current;
     setNotificationsOpen(true);
     setProfile(null);
+    setProfileLoading(false);
     setActiveCommunity(null);
     setTab("home");
     try {
-      setNotifications(await api.notifications(token));
+      const nextNotifications = await api.notifications(token);
+      if (requestId === notificationsRequest.current) setNotifications(nextNotifications);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load notifications.");
+      if (requestId === notificationsRequest.current) setNotice(err instanceof Error ? err.message : "Could not load notifications.");
     }
   }
 
@@ -203,6 +213,10 @@ export default function App() {
   function signOut() {
     sessionStorage.removeItem("circle_token");
     setToken(null);
+    profileRequest.current += 1;
+    commentsRequest.current += 1;
+    notificationsRequest.current += 1;
+    setProfileLoading(false);
     setProfile(null);
     setProfilePosts([]);
     setNotifications([]);
@@ -292,25 +306,34 @@ export default function App() {
       setAuthMode("login");
       return;
     }
+    if (joiningCommunities.includes(communityId)) return;
+    setJoiningCommunities((current) => [...current, communityId]);
     try {
       await api.joinCommunity(token, communityId);
       setNotice("You joined the community.");
       await refresh();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not join community.");
+    } finally {
+      setJoiningCommunities((current) => current.filter((id) => id !== communityId));
     }
   }
 
   async function openComments(post: FeedItem) {
+    const requestId = ++commentsRequest.current;
     setSelectedPost(post);
+    setComments([]);
     setCommentsLoading(true);
     try {
-      setComments(await api.comments(post.id, token));
+      const nextComments = await api.comments(post.id, token);
+      if (requestId === commentsRequest.current) setComments(nextComments);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load comments.");
-      setComments([]);
+      if (requestId === commentsRequest.current) {
+        setNotice(err instanceof Error ? err.message : "Could not load comments.");
+        setComments([]);
+      }
     } finally {
-      setCommentsLoading(false);
+      if (requestId === commentsRequest.current) setCommentsLoading(false);
     }
   }
 
@@ -481,7 +504,7 @@ export default function App() {
                     <div className="community-card-body">
                       <div className="community-card-title">c/{community.name}</div>
                       <p>{community.description}</p>
-                      <div className="community-card-footer"><span>{community.member_count} members</span><button className="button button-outline compact" onClick={() => void handleJoin(community.id)}>Join</button></div>
+                      <div className="community-card-footer"><span>{community.member_count} members</span><button className="button button-outline compact" disabled={joiningCommunities.includes(community.id)} onClick={() => void handleJoin(community.id)}>{joiningCommunities.includes(community.id) ? "Joining..." : "Join"}</button></div>
                     </div>
                   </article>
                 ))}
@@ -582,9 +605,9 @@ export default function App() {
       )}
 
       {selectedPost && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedPost(null); }}>
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { commentsRequest.current += 1; setSelectedPost(null); setCommentsLoading(false); } }}>
           <section className="modal-card comments-modal">
-            <button className="modal-close" onClick={() => setSelectedPost(null)} aria-label="Close"><X size={18} /></button>
+            <button className="modal-close" onClick={() => { commentsRequest.current += 1; setSelectedPost(null); setCommentsLoading(false); }} aria-label="Close"><X size={18} /></button>
             <div className="eyebrow">DISCUSSION · c/{selectedPost.community_name}</div>
             <h2>{selectedPost.title}</h2>
             <p className="modal-subtitle">{selectedPost.content}</p>
