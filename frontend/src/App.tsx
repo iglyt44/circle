@@ -60,11 +60,15 @@ export default function App() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [joiningCommunities, setJoiningCommunities] = useState<number[]>([]);
   const [joinedCommunities, setJoinedCommunities] = useState<number[]>([]);
+  const [votingPosts, setVotingPosts] = useState<number[]>([]);
+  const [readingNotifications, setReadingNotifications] = useState<number[]>([]);
   const profileRequest = useRef(0);
   const commentsRequest = useRef(0);
   const notificationsRequest = useRef(0);
+  const refreshRequest = useRef(0);
 
   async function refresh() {
+    const requestId = ++refreshRequest.current;
     setLoading(true);
     setError("");
     try {
@@ -72,12 +76,13 @@ export default function App() {
         api.feed(token),
         api.communities(token)
       ]);
+      if (requestId !== refreshRequest.current) return;
       setFeed(nextFeed);
       setCommunities(nextCommunities);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load Circle.");
+      if (requestId === refreshRequest.current) setError(err instanceof Error ? err.message : "Could not load Circle.");
     } finally {
-      setLoading(false);
+      if (requestId === refreshRequest.current) setLoading(false);
     }
   }
 
@@ -90,7 +95,13 @@ export default function App() {
       setNotifications([]);
       return;
     }
-    api.notifications(token).then(setNotifications).catch(() => setNotifications([]));
+    const requestId = ++notificationsRequest.current;
+    api.notifications(token).then((items) => {
+      if (requestId === notificationsRequest.current) setNotifications(items);
+    }).catch(() => {
+      if (requestId === notificationsRequest.current) setNotifications([]);
+    });
+    return () => { notificationsRequest.current += 1; };
   }, [token]);
 
   function getSignedInUserId() {
@@ -155,11 +166,15 @@ export default function App() {
 
   async function readNotification(item: NotificationItem) {
     if (!token) return;
+    if (readingNotifications.includes(item.id) || item.is_read) return;
+    setReadingNotifications((current) => [...current, item.id]);
     try {
       await api.markNotificationRead(token, item.id);
       setNotifications((current) => current.map((entry) => entry.id === item.id ? { ...entry, is_read: true } : entry));
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not update notification.");
+    } finally {
+      setReadingNotifications((current) => current.filter((id) => id !== item.id));
     }
   }
 
@@ -169,6 +184,7 @@ export default function App() {
       setSearchData(null);
       return;
     }
+    setSearchData(null);
     let active = true;
     const handle = window.setTimeout(async () => {
       try {
@@ -370,12 +386,16 @@ export default function App() {
       setAuthMode("login");
       return;
     }
+    if (votingPosts.includes(postId)) return;
+    setVotingPosts((current) => [...current, postId]);
     try {
       await api.vote(token, postId, value);
       const nextFeed = await api.feed(token);
       setFeed(nextFeed);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not register your vote.");
+    } finally {
+      setVotingPosts((current) => current.filter((id) => id !== postId));
     }
   }
 
@@ -483,7 +503,7 @@ export default function App() {
                   <article className={`notification-item ${item.is_read ? "" : "unread"}`} key={item.id}>
                     <div className="notification-symbol"><Bell size={16} /></div>
                     <div className="notification-copy"><strong>{item.message}</strong><small>{timeAgo(item.created_at)} · {item.type}</small></div>
-                    {!item.is_read && <button className="icon-button" title="Mark as read" onClick={() => void readNotification(item)}><CheckCheck size={17} /></button>}
+                    {!item.is_read && <button className="icon-button" title="Mark as read" disabled={readingNotifications.includes(item.id)} onClick={() => void readNotification(item)}><CheckCheck size={17} /></button>}
                   </article>
                 ))}</div> : <div className="empty-state"><h3>You're all caught up.</h3><p>New activity will show up here.</p></div>}
               </section>
@@ -529,9 +549,9 @@ export default function App() {
                       <p className="post-content">{post.content}</p>
                       <div className="post-footer">
                         <div className="vote-control">
-                          <button onClick={() => void handleVote(post.id, 1)} aria-label="Upvote"><ArrowUp size={17} /></button>
+                          <button disabled={votingPosts.includes(post.id)} onClick={() => void handleVote(post.id, 1)} aria-label="Upvote"><ArrowUp size={17} /></button>
                           <strong>{post.score}</strong>
-                          <button onClick={() => void handleVote(post.id, -1)} aria-label="Downvote"><ArrowDown size={17} /></button>
+                          <button disabled={votingPosts.includes(post.id)} onClick={() => void handleVote(post.id, -1)} aria-label="Downvote"><ArrowDown size={17} /></button>
                         </div>
                         <span className="post-author"><span className="avatar mini">{initials(post.author_username)}</span> {post.author_username}</span>
                         <button className="post-comments" onClick={() => void openComments(post)}><MessageCircle size={16} /> {post.comment_count} comments</button>
