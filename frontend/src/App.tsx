@@ -57,6 +57,7 @@ export default function App() {
   const [profilePosts, setProfilePosts] = useState<UserPost[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [joiningCommunities, setJoiningCommunities] = useState<number[]>([]);
   const [joinedCommunities, setJoinedCommunities] = useState<number[]>([]);
@@ -96,10 +97,13 @@ export default function App() {
       return;
     }
     const requestId = ++notificationsRequest.current;
+    setNotificationsLoading(true);
     api.notifications(token).then((items) => {
       if (requestId === notificationsRequest.current) setNotifications(items);
     }).catch(() => {
       if (requestId === notificationsRequest.current) setNotifications([]);
+    }).finally(() => {
+      if (requestId === notificationsRequest.current) setNotificationsLoading(false);
     });
     return () => { notificationsRequest.current += 1; };
   }, [token]);
@@ -149,6 +153,7 @@ export default function App() {
       return;
     }
     const requestId = ++notificationsRequest.current;
+    setNotificationsLoading(true);
     profileRequest.current += 1;
     setProfileLoading(false);
     setNotificationsOpen(true);
@@ -161,6 +166,8 @@ export default function App() {
       if (requestId === notificationsRequest.current) setNotifications(nextNotifications);
     } catch (err) {
       if (requestId === notificationsRequest.current) setNotice(err instanceof Error ? err.message : "Could not load notifications.");
+    } finally {
+      if (requestId === notificationsRequest.current) setNotificationsLoading(false);
     }
   }
 
@@ -494,12 +501,12 @@ export default function App() {
             </div>
 
             {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss"><X size={14} /></button></div>}
-            {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={14} /></button></div>}
+            {error && <div className="error-banner"><span>{error}</span><div className="error-actions"><button className="text-action" onClick={() => void refresh()}>Retry</button><button onClick={() => setError("")} aria-label="Dismiss"><X size={14} /></button></div></div>}
 
             {notificationsOpen ? (
               <section className="feature-panel">
                 <div className="page-heading"><div><div className="eyebrow">YOUR ACTIVITY</div><h1>Notifications</h1><p>Updates from people and conversations around Circle.</p></div></div>
-                {notifications.length ? <div className="notification-list">{notifications.map((item) => (
+                {notificationsLoading ? <div className="loading-card"><span className="spinner" /> Loading notifications...</div> : notifications.length ? <div className="notification-list">{notifications.map((item) => (
                   <article className={`notification-item ${item.is_read ? "" : "unread"}`} key={item.id}>
                     <div className="notification-symbol"><Bell size={16} /></div>
                     <div className="notification-copy"><strong>{item.message}</strong><small>{timeAgo(item.created_at)} · {item.type}</small></div>
