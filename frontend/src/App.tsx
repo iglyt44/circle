@@ -59,6 +59,7 @@ export default function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [joiningCommunities, setJoiningCommunities] = useState<number[]>([]);
+  const [joinedCommunities, setJoinedCommunities] = useState<number[]>([]);
   const profileRequest = useRef(0);
   const commentsRequest = useRef(0);
   const notificationsRequest = useRef(0);
@@ -310,6 +311,7 @@ export default function App() {
     setJoiningCommunities((current) => [...current, communityId]);
     try {
       await api.joinCommunity(token, communityId);
+      setJoinedCommunities((current) => current.includes(communityId) ? current : [...current, communityId]);
       setNotice("You joined the community.");
       await refresh();
     } catch (err) {
@@ -383,10 +385,10 @@ export default function App() {
           <span>circle<span className="brand-period">.</span></span>
         </a>
 
-        <button className={`nav-link ${tab === "home" ? "active" : ""}`} onClick={() => { setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+        <button className={`nav-link ${tab === "home" ? "active" : ""}`} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
           <Compass size={18} /> Home
         </button>
-        <button className={`nav-link ${tab === "communities" ? "active" : ""}`} onClick={() => { setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+        <button className={`nav-link ${tab === "communities" ? "active" : ""}`} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
           <Users size={18} /> Communities
         </button>
 
@@ -441,10 +443,10 @@ export default function App() {
         </header>
 
         <nav className="mobile-nav" aria-label="Primary navigation">
-          <button className={tab === "home" && !activeCommunity && !profile && !notificationsOpen ? "active" : ""} onClick={() => { setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+          <button className={tab === "home" && !activeCommunity && !profile && !notificationsOpen ? "active" : ""} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("home"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
             <Compass size={19} /><span>Home</span>
           </button>
-          <button className={tab === "communities" && !profile && !notificationsOpen ? "active" : ""} onClick={() => { setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
+          <button className={tab === "communities" && !profile && !notificationsOpen ? "active" : ""} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setTab("communities"); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); }}>
             <Users size={19} /><span>Explore</span>
           </button>
           <button className="mobile-create" onClick={() => token ? setPostOpen(true) : setAuthMode("login")} aria-label="Create post">
@@ -504,7 +506,7 @@ export default function App() {
                     <div className="community-card-body">
                       <div className="community-card-title">c/{community.name}</div>
                       <p>{community.description}</p>
-                      <div className="community-card-footer"><span>{community.member_count} members</span><button className="button button-outline compact" disabled={joiningCommunities.includes(community.id)} onClick={() => void handleJoin(community.id)}>{joiningCommunities.includes(community.id) ? "Joining..." : "Join"}</button></div>
+                      <div className="community-card-footer"><span>{community.member_count} members</span><button className="button button-outline compact" disabled={joiningCommunities.includes(community.id) || joinedCommunities.includes(community.id)} onClick={() => void handleJoin(community.id)}>{joiningCommunities.includes(community.id) ? "Joining..." : joinedCommunities.includes(community.id) ? "Joined" : "Join"}</button></div>
                     </div>
                   </article>
                 ))}
