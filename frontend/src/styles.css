@@ -308,3 +308,13 @@ button:disabled { pointer-events: none; }
   .notification-copy strong { line-height: 1.45; }
   .error-banner { align-items: flex-start; gap: 10px; }
 }
+.form-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #f2d4d1;
+  border-radius: 8px;
+  background: #fff3f1;
+  color: #a94f49;
+  font-size: 11px;
+  line-height: 1.5;
+}
