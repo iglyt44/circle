@@ -138,6 +138,8 @@ export default function App() {
       return;
     }
     const requestId = ++notificationsRequest.current;
+    profileRequest.current += 1;
+    setProfileLoading(false);
     setNotificationsOpen(true);
     setProfile(null);
     setProfileLoading(false);
@@ -395,7 +397,7 @@ export default function App() {
         <div className="sidebar-section">
           <div className="section-heading"><span>Your circles</span><button className="icon-button small" onClick={() => setCommunityOpen(true)} aria-label="Create community"><Plus size={16} /></button></div>
           {communities.slice(0, 7).map((community) => (
-            <button key={community.id} className={`community-nav ${activeCommunity === community.id ? "selected" : ""}`} onClick={() => { setActiveCommunity(community.id); setTab("home"); }}>
+            <button key={community.id} className={`community-nav ${activeCommunity === community.id ? "selected" : ""}`} onClick={() => { profileRequest.current += 1; setProfileLoading(false); setProfile(null); setActiveCommunity(community.id); setTab("home"); }}>
               <span className="community-glyph"><Hash size={14} /></span>
               <span className="community-nav-name">{community.name}</span>
             </button>
@@ -429,7 +431,7 @@ export default function App() {
                 <div className="search-group-title">Posts</div>
                 {searchData.posts.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setActiveCommunity(null); setProfile(null); setNotificationsOpen(false); setTab("home"); const match = feed.find((post) => post.id === item.id); if (match) void openComments(match); }}><span>{item.title}</span><small>in c/{item.community_name}</small></button>)}
                 <div className="search-group-title">Communities</div>
-                {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); setProfile(null); setNotificationsOpen(false); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); else setActiveCommunity(null); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
+                {searchData.communities.slice(0, 4).map((item) => <button key={item.id} onClick={() => { setQuery(""); profileRequest.current += 1; setProfileLoading(false); setProfile(null); setNotificationsOpen(false); const match = communities.find((community) => community.id === item.id); if (match) setActiveCommunity(match.id); else setActiveCommunity(null); setTab("home"); }}><span>c/{item.name}</span><small>{item.description}</small></button>)}
                 <div className="search-group-title">People</div>
                 {searchData.users.slice(0, 3).map((item) => <div className="search-person" key={item.id}><span className="avatar mini">{initials(item.username)}</span><button className="profile-search-link" onClick={() => { setQuery(""); void openProfile(item.id); }}>{item.username}</button></div>)}
                 {!searchData.posts.length && !searchData.communities.length && !searchData.users.length && <p className="muted tiny search-empty">No results found.</p>}
