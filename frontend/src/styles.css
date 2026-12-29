@@ -284,3 +284,27 @@ button:disabled, .button:disabled {
   border-color: #dce9e0;
   background: #f1f7f3;
 }
+
+/* Consistent, restrained interaction feedback across desktop and touch. */
+button:not(:disabled) {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+button:disabled { pointer-events: none; }
+.error-actions { display: inline-flex; align-items: center; gap: 10px; }
+.text-action { padding: 3px 5px; border: 0; background: transparent; color: inherit; font-size: 11px; font-weight: 700; }
+.text-action:hover { text-decoration: underline; }
+.vote-control button:disabled { opacity: .4; }
+.notification-item .icon-button:disabled { opacity: .45; }
+@media (hover: hover) and (pointer: fine) {
+  .community-card:hover { border-color: #dce2f6; }
+  .rail-community:hover .rail-community-text strong { color: var(--blue); }
+  .post-comments:hover, .profile-search-link:hover { text-decoration: underline; }
+}
+@media (max-width: 640px) {
+  .topbar { gap: 8px; }
+  .mobile-brand { font-size: 15px; }
+  .search-wrap { min-width: 0; }
+  .notification-item { align-items: flex-start; padding: 12px; }
+  .notification-copy strong { line-height: 1.45; }
+  .error-banner { align-items: flex-start; gap: 10px; }
+}
